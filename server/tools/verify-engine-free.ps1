@@ -68,6 +68,7 @@ try {
         "$main/$unit.kt"
         "$test/${unit}Test.kt"
     }
+    $kotlin += @(Get-ChildItem ASM-Framework/src/main/kotlin,ASM-Framework/src/test/kotlin -Filter '*.kt' -Recurse -File | ForEach-Object FullName)
     $kotlin += @("$main/analytics/StatisticsBuffer.kt", "$main/analytics/StatisticsVerdict.kt", "$test/analytics/StatisticsPolicyTest.kt")
     & $java '-Dfile.encoding=UTF-8' -cp $compilerCP org.jetbrains.kotlin.cli.jvm.K2JVMCompiler -no-reflect -no-stdlib -jvm-target 11 -classpath $testCP -d $classes @kotlin
     if ($LASTEXITCODE) { throw 'Kotlin policy compilation failed' }

@@ -1,6 +1,7 @@
 path,sha256
 org/jetbrains/annotations/13.0/annotations-13.0.jar,ace2a10dc8e2d5fd34925ecac03e4988b2c0f851650c94b8cef49ba1bd111478
 org/ow2/asm/asm/9.7/asm-9.7.jar,adf46d5e34940bdf148ecdd26a9ee8eea94496a72034ff7141066b3eea5c4e9d
+org/ow2/asm/asm-tree/9.7/asm-tree-9.7.jar,62f4b3bc436045c1acb5c3ba2d8ec556ec3369093d7f5d06c747eb04b56d52b1
 com/google/code/gson/gson/2.10/gson-2.10.jar,0cdd163ce3598a20fc04eee71b140b24f6f2a3b35f0a499dbbdd9852e83fbfaf
 org/junit/platform/junit-platform-console-standalone/1.10.1/junit-platform-console-standalone-1.10.1.jar,b42eaa53d13576d17db5fb8b280722a6ae9e36daf95f4262bc6e96d4cb20725f
 org/jetbrains/intellij/deps/trove4j/1.0.20200330/trove4j-1.0.20200330.jar,c5fd725bffab51846bf3c77db1383c60aaaebfe1b7fe2f00d23fe1b7df0a439d

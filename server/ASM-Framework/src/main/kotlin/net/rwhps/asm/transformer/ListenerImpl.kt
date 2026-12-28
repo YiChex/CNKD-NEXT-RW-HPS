@@ -28,7 +28,7 @@ import java.lang.reflect.Modifier
 class ListenerImpl {
     internal class ListenerPartialMethodsTransformer: AbstractReplace() {
         /**
-         * FIX-A (P0-2) 接口约定：本变换器**保留**原方法体（只在方法首/尾插入一次调用），
+         * FIX-A (P0-2) 接口约定：本变换器**保留**原方法体（仅插入监听调用），
          * 因此不得清空 `tryCatchBlocks` —— 原有异常处理器仍然有效。
          * 默认值 `true` 是 [ReplaceImpl]「替换整个方法体」的语义。
          */
@@ -37,6 +37,13 @@ class ListenerImpl {
         override fun redirectMain(iterator: MutableListIterator<MethodNode>, mn: MethodNode, cn: ClassNode, methodTypeInfoValue: MethodTypeInfoValue?) {
             if (methodTypeInfoValue == null) {
                 throw NullPointerException("redirectMain: MethodTypeInfoValue Null")
+            }
+
+            if (methodTypeInfoValue.trueReturnOnly) {
+                val marker = listenerMarker(cn, mn, methodTypeInfoValue)
+                val legacy = InsnList().also { injectRedirection(cn, mn, it, methodTypeInfoValue) }
+                TrueReturnListener.install(mn, marker, legacy)
+                return
             }
 
             // FIX-E (P0-1) 幂等守卫。

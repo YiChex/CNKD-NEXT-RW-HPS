@@ -35,6 +35,17 @@ class MethodTypeInfoValue {
     var replaceClass: Class<out RedirectionReplace>?
         internal set
 
+    /** Only opt in for a boolean completion listener. Other listeners keep their original timing. */
+    internal var trueReturnOnly: Boolean = false
+        private set
+
+    fun onTrueReturn(): MethodTypeInfoValue = apply {
+        require(listenerOrReplace && !listenerBefore && methodParamsInfo.endsWith(")Z")) {
+            "onTrueReturn requires a boolean method and an end listener"
+        }
+        trueReturnOnly = true
+    }
+
     val listenerBefore: Boolean
     val listenerClass: Class<out RedirectionListener>?
 

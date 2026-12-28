@@ -7,7 +7,12 @@
  * https://github.com/deng-rui/RW-HPS/blob/master/LICENSE
  */
 
+tasks.test {
+    useJUnitPlatform()
+}
+
 dependencies {
+    testImplementation("org.junit.jupiter:junit-jupiter:5.10.1")
     compileOnlyAndTest("org.ow2.asm:asm:9.7")
     compileOnlyAndTest("org.ow2.asm:asm-tree:9.7")
 }
