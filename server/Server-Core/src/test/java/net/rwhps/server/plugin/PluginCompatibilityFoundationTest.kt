@@ -228,6 +228,18 @@ class PluginCompatibilityFoundationTest {
         )
     }
 
+    @Test
+    fun `descriptor checks use the same range semantics as plugin matrix`() {
+        val compatible = validDescriptor().copy(supportedVersions = ">=1.2.11")
+        assertNull(PluginDescriptorValidator.validateDescriptor(compatible))
+        assertTrue(PluginDescriptorValidator.supportsCurrentApi(compatible))
+        val exact = compatible.copy(supportedVersions = "1.2.10")
+        assertNull(PluginDescriptorValidator.validateDescriptor(exact))
+        assertEquals(false, PluginDescriptorValidator.supportsCurrentApi(exact))
+        val malformed = exact.copy(supportedVersions = "~ 1.3.0")
+        assertTrue(PluginDescriptorValidator.validateDescriptor(malformed)!!.contains("supportedVersions"))
+    }
+
     private fun validDescriptor(): BeanPluginInfo {
         return BeanPluginInfo(
             name = "Example Plugin",

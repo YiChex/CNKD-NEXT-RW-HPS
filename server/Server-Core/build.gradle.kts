@@ -7,9 +7,11 @@
  * https://github.com/RW-HPS/RW-HPS/blob/master/LICENSE
  */
 
-/**
- * Fuck implementation
- */
+// Compile the same version rules into the CLI and the host without exposing them in the plugin API.
+sourceSets.named("main") {
+    java.srcDir(rootProject.file("shared/plugin-version/src/main/java"))
+}
+
 dependencies {
     api(project(":Server-Plugin-API"))
     api("org.jetbrains.kotlin:kotlin-stdlib:${Versions.kotlinVersion}")

@@ -32,24 +32,23 @@ public final class VersionConstraint {
 
     public static VersionConstraint parse(String raw) {
         String normalized = Objects.requireNonNull(raw, "raw").trim();
-        String compact = normalized.replace(" ", "");
-        if (compact.length() >= 5 &&
-            (compact.charAt(0) == '[' || compact.charAt(0) == '(') &&
-            (compact.charAt(compact.length() - 1) == ']' || compact.charAt(compact.length() - 1) == ')')) {
-            int comma = compact.indexOf(',');
-            if (comma <= 1 || comma != compact.lastIndexOf(',') || comma >= compact.length() - 2) {
+        if (normalized.length() >= 5 &&
+            (normalized.charAt(0) == '[' || normalized.charAt(0) == '(') &&
+            (normalized.charAt(normalized.length() - 1) == ']' || normalized.charAt(normalized.length() - 1) == ')')) {
+            int comma = normalized.indexOf(',');
+            if (comma <= 1 || comma != normalized.lastIndexOf(',') || comma >= normalized.length() - 2) {
                 throw new IllegalArgumentException("invalid version interval: " + raw);
             }
-            SemVersion lower = SemVersion.parse(compact.substring(1, comma));
-            SemVersion upper = SemVersion.parse(compact.substring(comma + 1, compact.length() - 1));
+            SemVersion lower = SemVersion.parse(normalized.substring(1, comma));
+            SemVersion upper = SemVersion.parse(normalized.substring(comma + 1, normalized.length() - 1));
             if (lower.compareTo(upper) > 0) {
                 throw new IllegalArgumentException("version interval lower bound exceeds upper bound");
             }
             return new VersionConstraint(
                 lower,
                 upper,
-                compact.charAt(0) == '[',
-                compact.charAt(compact.length() - 1) == ']',
+                normalized.charAt(0) == '[',
+                normalized.charAt(normalized.length() - 1) == ']',
                 "",
                 null
             );

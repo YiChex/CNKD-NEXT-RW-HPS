@@ -8,6 +8,11 @@ configurations.configureEach {
     exclude(group = "org.jetbrains.kotlin", module = "kotlin-stdlib")
 }
 
+// Compile the same version rules into the CLI and the host without exposing them in the plugin API.
+sourceSets.named("main") {
+    java.srcDir(rootProject.file("shared/plugin-version/src/main/java"))
+}
+
 dependencies {
     implementation(project(":Server-Plugin-API"))
     implementation("com.google.code.gson:gson:2.10")
