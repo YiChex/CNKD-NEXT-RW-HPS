@@ -12,6 +12,8 @@ pwsh -File ./server/tools/verify-engine-free.ps1
 
 脚本编译插件 API、工具、共享版本代码、ASM 框架及部分宿主源码，运行 JUnit 回归。测试包含带调试信息和不带调试信息的多出口读档样例、原生判负分支的模拟匹配、迟到回调、战报和生存计数。检查还覆盖游戏队列分批执行、进房和空房停表的竞态、插件命令取消及一次性任务清理。模拟方法结构不匹配的用例会输出一次原生判负回退提示，请结合最终测试计数判断结果。第一次运行会从 Maven Central 下载依赖并校验 [SHA-256 清单](tools/engine-free-dependencies.csv)。依赖默认缓存到 `server/build/check-dependencies`，可以用 `-CacheDirectory` 指定其他目录。缓存完整后可加 `-Offline`。测试报告写入 `server/build/engine-free/<运行编号>/results/`。
 
+战报回归使用 `tools/statistics-fixtures` 中的模拟游戏模块，覆盖原生采样阻塞、满队列、关服回调迟到、终局值异常和采集器重新打开。这些模拟类位于 Gradle 源码目录之外，只供无引擎测试脚本使用。
+
 [GitHub Actions](../.github/workflows/engine-free.yml) 在 Ubuntu 上执行同一脚本。它不编译整个宿主，无法验证引擎加载、实际联网或最终发行包。
 
 ## 完整构建与引擎测试
