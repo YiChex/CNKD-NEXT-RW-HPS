@@ -1,5 +1,6 @@
 package net.rwhps.server.plugin.tool;
 
+import net.rwhps.server.plugin.api.ApiVersions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -29,6 +30,23 @@ class PluginToolMainTest {
         assertEquals(PluginToolMain.EXIT_VALIDATION, corruptResult.exitCode);
         assertTrue(corruptResult.output.contains("archive_zip"));
         assertEquals(PluginToolMain.EXIT_USAGE, usageResult.exitCode);
+    }
+
+    @Test
+    void topLevelHelpShowsTheActualTargetApi() throws Exception {
+        Result help = run("--help");
+        assertEquals(PluginToolMain.EXIT_OK, help.exitCode);
+        assertTrue(help.output.contains("Default server API: " + ApiVersions.SERVER_API));
+    }
+
+    @Test
+    void validateAndMatrixAgreeWhenPatchIsGreaterThanNine() throws Exception {
+        Path plugin = TestArchives.v2(tempDir.resolve("compat.jar"), "fixture.version", "Compat", ">=1.2.11", false);
+        for (String target : new String[]{"1.3.0", "1.2.10"}) {
+            int expected = target.equals("1.3.0") ? PluginToolMain.EXIT_OK : PluginToolMain.EXIT_VALIDATION;
+            assertEquals(expected, run("validate", plugin.toString(), "--server-api", target).exitCode);
+            assertEquals(expected, run("matrix", tempDir.toString(), "--server-api", target).exitCode);
+        }
     }
 
     private Result run(String... arguments) throws Exception {

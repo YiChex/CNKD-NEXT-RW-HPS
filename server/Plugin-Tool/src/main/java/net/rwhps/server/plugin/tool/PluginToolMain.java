@@ -42,7 +42,7 @@ public final class PluginToolMain {
     public static int run(String[] args, PrintStream output, PrintStream error) {
         try {
             CliArguments cli = CliArguments.parse(args);
-            if (cli.flag("--help") || "help".equals(cli.command)) {
+            if (cli.flag("--help") || "help".equals(cli.command) || "--help".equals(cli.command)) {
                 printUsage(output);
                 return EXIT_OK;
             }
@@ -184,12 +184,13 @@ public final class PluginToolMain {
 
     private static void printUsage(PrintStream output) {
         output.println("CNKD NEXT Plugin Tool " + TOOL_VERSION);
+        output.println("Default server API: " + ApiVersions.SERVER_API);
         output.println("Usage:");
-        output.println("  java -jar cnkd-plugin-tool.jar validate <archive> [--server-api 1.2.0] [--json report.json] [--force]");
-        output.println("  java -jar cnkd-plugin-tool.jar inspect <archive> [--server-api 1.2.0] [--json report.json] [--force]");
-        output.println("  java -jar cnkd-plugin-tool.jar migrate <archive> [--server-api 1.2.0] [--json report.json] [--force]");
-        output.println("  java -jar cnkd-plugin-tool.jar matrix <plugin-dir> [--server-api 1.1.0,1.2.0] [--json matrix.json] [--force]");
-        output.println("  java -jar cnkd-plugin-tool.jar lock <plugin-dir> --approved-by <name> [--server-api 1.2.0] [--output plugin-lock.json] [--json matrix.json] [--force]");
+        output.println("  java -jar cnkd-plugin-tool.jar validate <archive> [--server-api <version>] [--json report.json] [--force]");
+        output.println("  java -jar cnkd-plugin-tool.jar inspect <archive> [--server-api <version>] [--json report.json] [--force]");
+        output.println("  java -jar cnkd-plugin-tool.jar migrate <archive> [--server-api <version>] [--json report.json] [--force]");
+        output.println("  java -jar cnkd-plugin-tool.jar matrix <plugin-dir> [--server-api <target>,<comparison>...] [--json matrix.json] [--force]");
+        output.println("  java -jar cnkd-plugin-tool.jar lock <plugin-dir> --approved-by <name> [--server-api <version>] [--output plugin-lock.json] [--json matrix.json] [--force]");
         output.println("  java -jar cnkd-plugin-tool.jar api-scan <server-plugin-api.jar> [--json api-surface.json] [--force]");
         output.println("  java -jar cnkd-plugin-tool.jar api-compare <baseline.json|baseline.jar> <candidate-api.jar> [--expected-change auto|patch|minor|major] [--json api-compatibility.json] [--force]");
         output.println("  java -jar cnkd-plugin-tool.jar sdk-manifest <plugin-sdk-dir> [--json sdk-manifest.json] [--force]");

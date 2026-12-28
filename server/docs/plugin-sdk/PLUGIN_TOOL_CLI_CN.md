@@ -73,12 +73,14 @@ java -jar plugin-sdk/tools/cnkd-plugin-tool.jar version
 
 ```sh
 ./plugin-sdk/cnkd-plugin-tool.sh matrix ./data/plugins \
-  --server-api 1.2.0,1.1.0 \
+  --server-api 1.3.0,1.2.0 \
   --json ./plugin-matrix.json \
   --force
 ```
 
-第一个 API 版本是本次部署目标，决定 PASS/FAIL；后续版本用于跨版本对照。矩阵还检查：
+第一个 API 版本是部署目标，决定 PASS/FAIL。后续版本仅用于对照。运行 `java -jar plugin-sdk/tools/cnkd-plugin-tool.jar --help` 查看工具默认的 API 版本。宿主 1.1.25 与同版工具共用版本规则，`1.2.10` 和 `1.3.0` 是不同版本，`>=1.2.11` 可以匹配 `1.3.0`。
+
+矩阵同时检查以下项目。
 
 - 重复 `internalName`。
 - V1 插件依赖缺失、同名歧义和依赖循环。
@@ -92,7 +94,7 @@ java -jar plugin-sdk/tools/cnkd-plugin-tool.jar version
 ```sh
 ./plugin-sdk/cnkd-plugin-tool.sh lock ./data/plugins \
   --approved-by "reviewer-name" \
-  --server-api 1.2.0 \
+  --server-api 1.3.0 \
   --force
 ```
 
@@ -141,7 +143,7 @@ java -jar plugin-sdk/tools/cnkd-plugin-tool.jar version
 
 ```sh
 ./plugin-sdk/cnkd-plugin-tool.sh api-scan \
-  ./plugin-sdk/server-plugin-api-1.2.0.jar \
+  ./plugin-sdk/server-plugin-api-1.3.0.jar \
   --json ./api-surface.json \
   --force
 ```
@@ -151,7 +153,7 @@ java -jar plugin-sdk/tools/cnkd-plugin-tool.jar version
 ```sh
 ./plugin-sdk/cnkd-plugin-tool.sh api-compare \
   ./plugin-sdk/api-baselines/server-plugin-api-1.1.0.json \
-  ./plugin-sdk/server-plugin-api-1.2.0.jar \
+  ./plugin-sdk/server-plugin-api-1.3.0.jar \
   --expected-change minor \
   --json ./api-compatibility.json \
   --force
