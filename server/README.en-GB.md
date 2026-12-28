@@ -8,6 +8,8 @@ An independent single-room server for Rusted Warfare, built on RW-HPS.
 
 Public release `2.3.2` contains server `1.1.24` and Plugin SDK `1.3.0`. Manual Start defaults to a five-second countdown. Ordinary players can change slots and enter or leave spectator team S when the lobby locks allow it.
 
+The [1.1.25 source candidate](docs/RELEASE-1.1.25-CN.md) keeps plugin API 1.3.0. Its `tryupdate` command only shows version information and the download page. On older builds, use the manual upgrade guide.
+
 ## Plugin examples and official plugins
 
 | Plugin | What it does | Source and downloads |
@@ -33,4 +35,4 @@ sh ./gradlew :Server-Plugin-API:jar :Plugin-Tool:jar :Server-All:jar
 
 CNKD NEXT server source is distributed under the **GNU Affero General Public License v3 (AGPL v3)**, as is upstream RW-HPS. Keep copyright and licence notices and follow the corresponding-source terms when they apply. Third-party dependencies and game assets retain their own licences. [AGPL v3](LICENSE) · [RW-HPS](https://github.com/RW-HPS/RW-HPS/blob/master/LICENSE)
 
-[Full server guide (Chinese)](README.md) · [Contribute](../CONTRIBUTING.md) · [Join QQ group 910085695](https://qm.qq.com/q/YHtlMJwzUm)
+[Full server guide (Chinese)](docs/CNKD-NEXT-USER-GUIDE-CN.md) · [Contribute](../CONTRIBUTING.md) · [Join QQ group 910085695](https://qm.qq.com/q/YHtlMJwzUm)

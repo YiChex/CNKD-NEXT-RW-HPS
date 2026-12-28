@@ -4,7 +4,7 @@
 
 ## 1. 发布包选择
 
-从 GitHub Releases 的 Assets 下载 `CNKD.NEXT.2.3.2.zip` 及其 `.sha256` 文件并校验。ZIP 为平铺布局，JAR、配置和启动脚本解压到指定实例目录。最新版控制台应显示 `CNKD NEXT 1.1.24`。 [发布版本与附件核对](RELEASE-VERSIONS-CN.md)
+从 GitHub Releases 的 Assets 下载 `CNKD.NEXT.2.3.2.zip` 及其 `.sha256` 文件并校验。ZIP 为平铺布局，JAR、配置和启动脚本解压到指定实例目录。2.3.2 的控制台应显示 `CNKD NEXT 1.1.24`。 [发布版本与附件核对](RELEASE-VERSIONS-CN.md)
 
 历史发行中常见的包类型：
 
@@ -215,7 +215,9 @@ mapgc cleanup-force
 
 ## 8. 升级流程
 
-升级前：
+旧宿主 1.1.24 的 `tryupdate` 仍使用上游差分更新流程，可能退出进程。请跳过该命令，按以下步骤手动升级。1.1.25 起该命令仅显示版本与下载地址。
+
+停止实例并确认数据落盘后，在 Linux 上备份数据目录。
 
 ```sh
 cp -a data "data-backup-$(date +%Y%m%d-%H%M%S)"
@@ -223,9 +225,9 @@ cp -a data "data-backup-$(date +%Y%m%d-%H%M%S)"
 
 Windows 可直接复制整个 `data` 目录为带日期的备份。
 
-推荐流程：
+按以下顺序迁移实例。
 
-1. 停止旧实例并确认 Java 进程已退出，保留原 JAR、启动脚本以及完整 `data/` 快照。配置、插件凭据和服务器身份文件随实例一并保管。
+1. 确认 Java 进程已退出，保留原 JAR、启动脚本以及完整 `data/` 快照。配置、插件凭据和服务器身份文件随实例一并保管。
 2. 解压新完整发布包到新目录，确认 JAR 指纹与所需修复对应。
 3. 按字段合并 `ServerConfig.json`、`RoomPermissionConfig.json`、`PersistentAccessConfig.json` 中已有设置，并迁移自定义地图和模组。保留同一实例的持久身份，独立新实例使用各自的数据目录。
 4. 将插件归档、完整批准锁和插件私有配置作为一组迁移。核对宿主 SDK 版本及批准范围，避免旧锁覆盖新包的插件清单。 [插件升级与回退](PLUGIN-DEVELOPMENT-GUIDE-CN.md)

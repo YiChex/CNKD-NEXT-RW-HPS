@@ -8,6 +8,8 @@ Un serveur indépendant à salle unique pour Rusted Warfare, issu de RW-HPS.
 
 La version publique `2.3.2` contient le serveur `1.1.24` et le SDK d’extensions `1.3.0`. Un lancement manuel déclenche par défaut un compte à rebours de cinq secondes. Les joueurs peuvent changer de place et rejoindre ou quitter l’équipe S des spectateurs lorsque les verrous du salon le permettent.
 
+La [version candidate 1.1.25](docs/RELEASE-1.1.25-CN.md) conserve l’API 1.3.0. La commande `tryupdate` y affiche uniquement les versions et la page de téléchargement. Pour les anciennes versions, suivez la procédure de mise à jour manuelle.
+
 ## Exemples et extensions officielles
 
 | Extension | Usage | Sources et téléchargement |
@@ -33,4 +35,4 @@ sh ./gradlew :Server-Plugin-API:jar :Plugin-Tool:jar :Server-All:jar
 
 Le code source du serveur CNKD NEXT est distribué sous la **GNU Affero General Public License v3 (AGPL v3)**, comme le projet d’origine RW-HPS. Conservez les mentions de droit d’auteur et de licence, et respectez les dispositions relatives au code source correspondant lorsqu’elles s’appliquent. Les dépendances tierces et les ressources du jeu gardent leurs propres licences. [AGPL v3](LICENSE) · [RW-HPS](https://github.com/RW-HPS/RW-HPS/blob/master/LICENSE)
 
-[Guide complet du serveur (chinois)](README.md) · [Contribuer](../CONTRIBUTING.md) · [Rejoindre le groupe QQ 910085695](https://qm.qq.com/q/YHtlMJwzUm)
+[Guide complet du serveur (chinois)](docs/CNKD-NEXT-USER-GUIDE-CN.md) · [Contribuer](../CONTRIBUTING.md) · [Rejoindre le groupe QQ 910085695](https://qm.qq.com/q/YHtlMJwzUm)

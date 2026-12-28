@@ -7,7 +7,7 @@
 > 详细总指南：仓库中的 `docs/CNKD-NEXT-USER-GUIDE-CN.md`，或部署包根目录的 `CNKD-NEXT-USER-GUIDE-CN.md`
 
 > [!NOTE]
-> 当前文档已同步单房间 `1.1.6-BattleRoom-Test` 构建基线。它说明的是使用者可见行为，不代表排位平台或 Relay 专用部署。
+> 本页适用于单房间 `start` 实例。请先在控制台执行 `version` 和 `config check`，确认实际宿主和配置。
 
 ## 当前版本重点
 

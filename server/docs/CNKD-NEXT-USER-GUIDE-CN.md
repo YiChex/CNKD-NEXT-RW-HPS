@@ -2,7 +2,7 @@
 
 > 面向对象：服主、房主、管理员和普通玩家  
 > 适用范围：Rusted Warfare 官方客户端 + CNKD NEXT Headless `start` 模式  
-> 当前基线：单房间 Start Mode `1.1.6-BattleRoom-Test`
+> 运行 `version` 核对当前宿主，部署包版本以随包的 RELEASE-INFO.json 和 JAR Manifest 为准。
 
 ## 目录
 

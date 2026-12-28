@@ -1,6 +1,20 @@
 # 构建 CNKD NEXT 服务端
 
-本目录提供 1.1.24 单房间宿主、插件 API、插件工具、构建脚本、测试和配置模板。公开 2.3.2 下载包使用 11 月 19 日的已验收构建，源码来源和版本记录见 [SOURCE-ORIGIN](SOURCE-ORIGIN.json)。
+当前源码为宿主 1.1.25 候选版，插件 API 为 1.3.0。公开包 2.3.2 的宿主为 1.1.24，历史来源保留在 [SOURCE-ORIGIN](SOURCE-ORIGIN.json)。本次变化见[候选版说明](docs/RELEASE-1.1.25-CN.md)。
+
+## 无引擎回归
+
+准备 JDK 17 和 PowerShell 7，设置 `JAVA_HOME` 或将 `java`、`javac` 放在 PATH 中。从仓库根目录执行以下命令。
+
+```sh
+pwsh -File ./server/tools/verify-engine-free.ps1
+```
+
+脚本编译插件 API、工具和共享版本代码，执行工具、版本判断、统计策略及独立房间策略的 JUnit 测试。第一次运行会从 Maven Central 下载依赖并校验 [SHA-256 清单](tools/engine-free-dependencies.csv)。依赖默认缓存到 `server/build/check-dependencies`，可以用 `-CacheDirectory` 指定其他目录。缓存完整后可加 `-Offline`。测试报告写入 `server/build/engine-free/<运行编号>/results/`。
+
+[GitHub Actions](../.github/workflows/engine-free.yml) 在 Ubuntu 上执行同一脚本。它不编译整个宿主，无法验证引擎加载、实际联网或最终发行包。
+
+## 完整构建与引擎测试
 
 使用 JDK 17。在本地补齐有权使用的编译依赖，放到 `Server-Core/libs/`。宿主编译需要对应版本的 `game-lib.jar` 和 `slick.jar`，引擎相关测试另用 `wasm.jar`。游戏资源及引擎字节码由开发者从获授权的同版本环境提供。需要直接开服时可从 GitHub Release 下载完整包。
 
