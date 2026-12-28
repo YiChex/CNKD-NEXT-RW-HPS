@@ -4,33 +4,31 @@ import net.rwhps.server.game.headless.core.AbstractGameModule
 import net.rwhps.server.plugin.api.PluginStatistics
 import net.rwhps.server.plugin.api.StatisticsRecord
 import net.rwhps.server.util.log.Log
-import java.util.ArrayDeque
 import java.util.UUID
 
 /** The simulation thread copies native values; consumer threads only handle immutable records. */
 object StatisticsBridge {
     private val boot = UUID.randomUUID().toString().replace("-", "")
     private var generation = 0L
-    private var sequence = 0L
     private var owner: String? = null
     @Volatile private var enabled = false
-    private val records = ArrayDeque<StatisticsRecord>()
-    private val lostMatches = linkedSetOf<String>()
-    private var bytes = 0L
+    private val buffer = StatisticsBuffer()
     private var failures = 0L
     private var copies=0L
     private var totalCopyNanos=0L
     private var maxCopyNanos=0L
     private val timings=LongArray(256)
-    private var ownerRead = 0L
-    private var ack = 0L
     private var engineFingerprint="UNVERIFIED"
     private var hostFingerprint="UNVERIFIED"
     private var match: Match? = null
     private data class Match(val id: String, val module: AbstractGameModule, val slots: IntArray,
         val roster: List<Map<String,Any>>, var lastTime: Long = -1, var lastTick: Long = -1,
         var last: Map<String,Any>? = null, var previousPlayers: Any? = null, var terminal: Boolean = false,
-        var partial: Boolean = false, var pendingGap: Long? = null, var stopped: Boolean = false)
+        var partial: Boolean = false, var pendingGap: Long? = null, var stopped: Boolean = false) {
+        val session = StatisticsBuffer.Session(id)
+        val participants = roster.associateBy { it.getValue("id") as String }
+        val teams = participants.mapValues { (_, player) -> (player.getValue("team") as Number).toInt() }
+    }
 
     @Synchronized fun open(id: String): PluginStatistics {
         check(owner == null) { "Statistics already owned by $owner" }; owner=id
@@ -49,35 +47,31 @@ object StatisticsBridge {
             private fun checkOwner(){ check(!closed && owner==id) { "Statistics collector closed" } }
             override fun enabled(value: Boolean) { synchronized(this@StatisticsBridge){ checkOwner(); if(enabled && !value) match?.let{it.partial=true;it.stopped=true;it.pendingGap=maxOf(0,it.lastTime)}; enabled=value } }
             override fun read(maximumRecords: Int): List<StatisticsRecord> = synchronized(this@StatisticsBridge) {
-                checkOwner(); require(maximumRecords in 1..256)
-                val batch=records.take(maximumRecords).map { if(it.matchId() in lostMatches)
-                    StatisticsRecord(it.sequence(),it.matchId(),it.kind(),it.data()+mapOf("partial" to true,"lossReason" to "HOST_BUFFER_PRESSURE")) else it }
-                ownerRead=maxOf(ownerRead,batch.lastOrNull()?.sequence()?:0);batch
+                checkOwner()
+                buffer.read(maximumRecords)
             }
-            override fun acknowledge(value: Long) { synchronized(this@StatisticsBridge){
-                checkOwner();require(value<=ownerRead && value>=0)
-                if(value>ack){ack=value;while(records.isNotEmpty() && records.first.sequence()<=value){val removed=records.removeFirst();bytes-=estimate(removed);if(removed.kind()=="TERMINAL")lostMatches.remove(removed.matchId())}}
-            } }
+
+            override fun acknowledge(value: Long) = synchronized(this@StatisticsBridge) {
+                checkOwner()
+                buffer.acknowledge(value)
+            }
+
             override fun status(): Map<String,Any> = synchronized(this@StatisticsBridge) {
-                checkOwner();mapOf("enabled" to enabled,"pending" to records.size,"pendingBytes" to bytes,
-                    "lastSequence" to sequence,"acknowledgedSequence" to ack,"failures" to failures,"bootId" to boot,
+                checkOwner();mapOf("enabled" to enabled,"pending" to buffer.size,"pendingBytes" to buffer.bytes,
+                    "lastSequence" to buffer.sequence,"acknowledgedSequence" to buffer.acknowledged,"failures" to failures,"bootId" to boot,
                     "copyCount" to copies,"copyAverageNanos" to if(copies==0L)0L else totalCopyNanos/copies,
                     "copyMaximumNanos" to maxCopyNanos,"copyP99Nanos" to timings.sorted()[253])
             }
-            override fun close() { synchronized(this@StatisticsBridge){if(!closed){closed=true;enabled=false;owner=null;records.clear();bytes=0;match=null;lostMatches.clear()}} }
+            override fun close() { synchronized(this@StatisticsBridge){if(!closed){closed=true;enabled=false;owner=null;buffer.close();match=null}} }
         }
     }
-    private fun estimate(record: StatisticsRecord): Long = 512L + record.data().toString().length*2L
-    @Synchronized private fun append(m: Match, kind: String, body: Map<String,Any>) {
-        val record=StatisticsRecord(sequence+1,m.id,kind,body)
-        val size=estimate(record)
-        while(records.size>=4096 || bytes+size>16L*1024*1024){
-            val victim=records.firstOrNull { it.kind()=="FRAME" }
-            if(victim==null){m.partial=true;failures++;return}
-            records.remove(victim);bytes-=estimate(victim);lostMatches.add(victim.matchId());m.partial=true
+    private fun append(m: Match, kind: String, body: Map<String, Any>) {
+        if (!buffer.append(m.session, kind, body)) {
+            m.partial = true
+            failures++
         }
-        sequence++;records.add(record);bytes+=size
     }
+
     @Synchronized fun prepare(module: AbstractGameModule) {
         if(!enabled)return
         match?.takeIf{!it.terminal}?.let { finish(it.module,"SUPERSEDED_START") }
@@ -91,7 +85,7 @@ object StatisticsBridge {
         append(m,"SESSION",mapOf("schemaVersion" to 1,"bootId" to boot,"generation" to generation,
             "startedAt" to System.currentTimeMillis(),"mapName" to module.room.maps.mapName,
             "participants" to roster,"source" to "NATIVE_FORMULA_CHANGES","clientIdentityVerified" to false,
-            "hostVersion" to net.rwhps.server.data.global.Data.SERVER_CORE_VERSION,"pluginApiVersion" to "1.3.0",
+            "hostVersion" to net.rwhps.server.data.global.Data.SERVER_CORE_VERSION,"pluginApiVersion" to net.rwhps.server.plugin.api.ApiVersions.SERVER_API,
             "hostJarSha256" to hostFingerprint,"engineFingerprint" to engineFingerprint))
     }
     /** Invoked by a host-owned native post-simulation listener, never by a third-party callback. */
@@ -127,27 +121,42 @@ object StatisticsBridge {
     }
     /** Must be called on the game thread before cleanup, with the first accepted ending reason. */
     @Synchronized fun finish(module: AbstractGameModule, reason: String, sampleCurrent: Boolean = true) {
-        val m=match?.takeIf{!it.terminal && it.module===module}?:return
-        if(sampleCurrent)try {
-            val finalSnapshot=identityChecked(m,module.gameHessData.statisticsSnapshot(m.slots))
-            val time=(finalSnapshot["simulationMs"] as Number).toLong()
-            val tick=(finalSnapshot["tick"] as Number).toLong()
-            if(time>=m.lastTime && tick>=m.lastTick){m.last=finalSnapshot;m.lastTime=time;m.lastTick=tick}
-            else m.partial=true
-        }catch(error:Exception){m.partial=true;failures++}
-        if(m.terminal)return
-        m.terminal=true
-        val nativeRows=(m.last?.get("players") as? List<*>)?.mapNotNull{it as? Map<*,*>}.orEmpty()
-        val aliveIds=nativeRows.filter{it["ended"]==false}.map{it["id"].toString()}.toSet()
-        val winningTeams=m.roster.filter{it["id"] in aliveIds}.map{(it["team"] as Number).toInt()}.distinct()
-        if(nativeRows.size!=m.slots.size)m.partial=true
-        val completeReason=reason=="verdict" && winningTeams.size==1 && nativeRows.size==m.slots.size
-        val terminal=(m.last?:mapOf("simulationMs" to 0L,"tick" to 0L,"players" to emptyList<Any>()))+
-            mapOf("endedAt" to System.currentTimeMillis(),"reason" to reason,"partial" to (m.partial||m.last==null||m.lastTick<=0),
-                "outcomeConfirmed" to completeReason,"winningTeams" to if(completeReason)winningTeams else emptyList<Int>(),"participants" to m.roster)+
-            (m.pendingGap?.let{mapOf("gapFromMs" to it)}?:emptyMap())
-        append(m,"TERMINAL",terminal)
+        val m = match?.takeIf { !it.terminal && it.module === module } ?: return
+        var fresh = false
+        if (sampleCurrent && !m.stopped && enabled) {
+            try {
+                val snapshot = identityChecked(m, module.gameHessData.statisticsSnapshot(m.slots))
+                val time = (snapshot.getValue("simulationMs") as Number).toLong()
+                val tick = (snapshot.getValue("tick") as Number).toLong()
+                if (time >= 0 && time >= m.lastTime && tick >= m.lastTick) {
+                    m.last = snapshot
+                    m.lastTime = time
+                    m.lastTick = tick
+                    fresh = true
+                }
+            } catch (error: Exception) {
+                failures++
+            }
+        }
+        if (m.terminal) return
+        m.terminal = true
+        // The previous frame may be useful for charts, but cannot establish the winner.
+        val rows = (m.last?.get("players") as? List<*>).orEmpty()
+        val evidence = StatisticsVerdict.evaluate(
+            m.teams, rows, m.lastTick, fresh && m.teams.size == m.slots.size, reason
+        )
+        val fallback = mapOf("simulationMs" to 0L, "tick" to 0L, "players" to emptyList<Any>())
+        val terminal = (m.last ?: fallback) + mapOf(
+            "endedAt" to System.currentTimeMillis(),
+            "reason" to reason,
+            "partial" to (m.partial || !evidence.complete),
+            "outcomeConfirmed" to evidence.winningTeams.isNotEmpty(),
+            "winningTeams" to evidence.winningTeams,
+            "participants" to m.roster
+        ) + (m.pendingGap?.let { mapOf("gapFromMs" to it) } ?: emptyMap())
+        append(m, "TERMINAL", terminal)
     }
+
     fun shutdown(){
         val current=synchronized(this){match?.takeIf{!it.terminal}}?:return
         if(!current.module.gameFunction.suspendMainThreadOperations{finish(current.module,"SERVER_SHUTDOWN")})
@@ -157,7 +166,7 @@ object StatisticsBridge {
         if(raw.isEmpty())return raw
         val players=(raw["players"] as? List<*>)?.mapNotNull{it as? Map<*,*>}.orEmpty()
         val checked=players.filter{p->
-            val expected=m.roster.firstOrNull{it["id"]==p["id"]}
+            val expected = m.participants[p["id"] as? String]
             expected!=null && (expected["role"]=="AI"||expected["connectionHash"]==p["connectionHash"])
         }.map{p->p.entries.filter{it.key!="connectionHash"}.associate{it.key.toString() to it.value!!}}
         return raw+mapOf("players" to checked)
