@@ -100,7 +100,7 @@ startmode nocontrol
 | 指令 | 重点 |
 |:---|:---|
 | `startmode pretest` | 首轮联机前检查清单 |
-| `startmode bootcheck` | 端口、人数、单位、地图、低延迟和开局状态 |
+| `startmode bootcheck` | 端口、人数、单位、地图、低延迟和开局状态。宿主 1.1.25 候选版新增[生存同步与判负诊断](../server/docs/RELEASE-1.1.25-CN.md#排查同步和回房) |
 | `startmode diagnose` | 开局、地图引擎、重连、赛后和房间状态 |
 | `startmode nocontrol` | 玩家进入后无法操作的专用分诊 |
 
