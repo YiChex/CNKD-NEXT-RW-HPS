@@ -2,6 +2,9 @@ package net.rwhps.server.plugin.internal.headless.support
 
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
+import java.util.concurrent.CyclicBarrier
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 class LatencySampleWindowTest {
     @Test
@@ -37,5 +40,41 @@ class LatencySampleWindowTest {
         window.clear()
 
         assertEquals(LatencySampleWindow.Snapshot.EMPTY, window.snapshot())
+    }
+
+    @Test
+    fun `partial refill after clear cannot expose old values`() {
+        val window = LatencySampleWindow(3)
+        repeat(8) { window.record(9000) }
+        window.clear()
+        window.record(1000)
+        assertEquals(LatencySampleWindow.Snapshot(1, 1000, 1000, 1000), window.snapshot())
+    }
+
+    @Test
+    fun `concurrent resets never publish uninitialized samples`() {
+        val window = LatencySampleWindow(64)
+        val workers = Executors.newFixedThreadPool(2)
+        val start = CyclicBarrier(3)
+        try {
+            val writers = List(2) {
+                workers.submit {
+                    start.await(5, TimeUnit.SECONDS)
+                    repeat(20_000) { window.record(1000) }
+                }
+            }
+            start.await(5, TimeUnit.SECONDS)
+            repeat(2_000) {
+                window.clear()
+                window.record(1000)
+                val snapshot = window.snapshot()
+                assertEquals(1000L, snapshot.p50Nanos)
+                assertEquals(1000L, snapshot.p95Nanos)
+                assertEquals(1000L, snapshot.maxNanos)
+            }
+            writers.forEach { it.get(10, TimeUnit.SECONDS) }
+        } finally {
+            workers.shutdownNow()
+        }
     }
 }

@@ -11,6 +11,7 @@ import net.rwhps.server.data.bean.BeanPublicListEntry
 import net.rwhps.server.data.bean.BeanRelayApiConfig
 import net.rwhps.server.data.bean.BeanRelayLicenseConfig
 import net.rwhps.server.data.bean.BeanServerConfigFile
+import net.rwhps.server.net.api.RelayLicenseSupport
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -37,7 +38,18 @@ internal class ConfigCheckSupportTest {
         assertTrue(text.contains("map.lockMap"))
         assertTrue(text.contains("adminApiToken"))
         assertTrue(text.contains("API 限流已关闭"))
-        assertTrue(text.contains("licenseKey"))
+        // Server-Core tests use standard mode. The assembled distribution may carry a local mode.
+        when {
+            RelayLicenseSupport.localNoLicenseModeAllowsUpList() -> {
+                assertTrue(text.contains("UPLIST 不需要填写授权码"))
+                assertFalse(text.contains("licenseKey 为空"))
+            }
+            RelayLicenseSupport.localNoLicenseModeDisablesUpList() -> {
+                assertTrue(text.contains("也不会开放到公共列表"))
+                assertFalse(text.contains("licenseKey 为空"))
+            }
+            else -> assertTrue(text.contains("licenseKey 为空"))
+        }
     }
 
     @Test

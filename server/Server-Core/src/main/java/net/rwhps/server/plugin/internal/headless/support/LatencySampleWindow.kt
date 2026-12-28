@@ -1,50 +1,43 @@
 package net.rwhps.server.plugin.internal.headless.support
 
-import java.util.concurrent.atomic.AtomicLong
-import java.util.concurrent.atomic.AtomicLongArray
-
-/** Bounded, recent-only latency samples used by explicit diagnostic commands. */
+/** Writers publish a value and its index together. Sorting never holds the window lock. */
 internal class LatencySampleWindow(private val capacity: Int = DEFAULT_CAPACITY) {
-    private val samples: AtomicLongArray
-    private val writeCount = AtomicLong(0L)
+    private val samples: LongArray
+    private var next = 0
+    private var count = 0
 
     init {
         require(capacity > 0) { "capacity must be positive" }
-        samples = AtomicLongArray(capacity)
+        samples = LongArray(capacity)
     }
 
+    @Synchronized
     fun record(nanos: Long) {
-        val slot = Math.floorMod(writeCount.getAndIncrement(), capacity.toLong()).toInt()
-        samples.set(slot, nanos.coerceAtLeast(0L))
+        samples[next] = nanos.coerceAtLeast(0L)
+        if (++next == capacity) next = 0
+        if (count < capacity) count++
     }
 
     fun snapshot(): Snapshot {
-        val written = writeCount.get()
-        val sampleCount = minOf(written, capacity.toLong()).toInt()
-        if (sampleCount == 0) {
-            return Snapshot.EMPTY
-        }
-
-        val firstSequence = written - sampleCount
-        val ordered = LongArray(sampleCount) { offset ->
-            val slot = Math.floorMod(firstSequence + offset, capacity.toLong()).toInt()
-            samples.get(slot)
+        val ordered = synchronized(this) {
+            if (count == 0) return Snapshot.EMPTY
+            // Prior to wrap, slots [0, count) are valid. After wrap every slot is valid.
+            samples.copyOf(count)
         }
         ordered.sort()
-
         return Snapshot(
-            sampleCount = sampleCount,
+            sampleCount = ordered.size,
             p50Nanos = percentile(ordered, 50),
             p95Nanos = percentile(ordered, 95),
             maxNanos = ordered.last()
         )
     }
 
+    @Synchronized
     fun clear() {
-        writeCount.set(0L)
-        for (index in 0 until capacity) {
-            samples.set(index, 0L)
-        }
+        // The next snapshot can only read slots rewritten since this reset.
+        next = 0
+        count = 0
     }
 
     private fun percentile(sorted: LongArray, percentile: Int): Long {
