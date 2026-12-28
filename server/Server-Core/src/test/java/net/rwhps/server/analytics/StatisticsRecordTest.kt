@@ -9,7 +9,7 @@ class StatisticsRecordTest {
         val record=StatisticsRecord(1,"match","FRAME",mapOf("rows" to list))
         list.add(3)
         assertEquals(listOf(1,2),record.data()["rows"])
-        assertThrows(UnsupportedOperationException::class.java){(record.data()["rows"] as MutableList<Any>).add(4)}
+        assertThrows(UnsupportedOperationException::class.java){(record.data()["rows"] as MutableList<*>).clear()}
         assertThrows(IllegalArgumentException::class.java){StatisticsRecord(2,"m","FRAME",mapOf("native" to Any()))}
     }
     @Test fun `exclusive ownership rejects unobserved acknowledgments and disables on close`() {
