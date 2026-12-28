@@ -80,7 +80,9 @@ internal abstract class AbstractReplace : Transformer {
     }
 
     private fun patchClass(cn: ClassNode, isInterface: Boolean, methodTypeInfoValueList: ArrayList<MethodTypeInfoValue>?) {
-        var shouldAddNoArgsCtr = true
+        // Synthesizing a constructor needs a replacement target. An observer only
+        // has a method-specific listener and cannot dispatch a synthetic call.
+        var shouldAddNoArgsCtr = replacesMethodBody
         // TODO: while we can implement all abstract methods which are directly
         //  present in the class, methods inherited from an interface or another
         //  abstract class may pose a problem.

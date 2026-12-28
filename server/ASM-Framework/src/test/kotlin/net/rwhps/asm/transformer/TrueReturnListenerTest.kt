@@ -26,10 +26,11 @@ class TrueReturnListenerTest {
     private val descriptor = "(Ljava/lang/Object;ZZZ)Z"
     private fun spec() = MethodTypeInfoValue("Sample", "load", descriptor, false, Events::class.java)
 
-    private fun compile(debug: Boolean): ByteArray {
+    private fun compile(debug: Boolean, parameterOnly: Boolean = false): ByteArray {
         val source = directory.resolve("Sample.java")
         Files.writeString(source, """
             public final class Sample {
+                ${if (parameterOnly) "public Sample(int seed) {}" else ""}
                 public boolean load(Object input, boolean a, boolean b, boolean c) {
                     if (input == null) throw new IllegalArgumentException();
                     if (!a) return false;
@@ -112,6 +113,16 @@ class TrueReturnListenerTest {
         assertThrows(IllegalArgumentException::class.java) {
             MethodTypeInfoValue("Sample", "load", "()V", false, Events::class.java).onTrueReturn()
         }
+    }
+
+    @Test fun `listener works on a class that requires constructor arguments`() {
+        val type = load(patch(compile(true, parameterOnly = true), spec().onTrueReturn()))
+        val instance = type.getConstructor(Int::class.javaPrimitiveType).newInstance(1)
+        assertEquals(1, type.declaredConstructors.size)
+        Events.calls.clear()
+        val method = type.declaredMethods.single { it.name == "load" }
+        assertEquals(true, method.invoke(instance, Any(), true, true, true))
+        assertSame(instance, Events.calls.single()[0])
     }
 
     @Test fun `static methods support wide arguments and no arguments`() {
