@@ -76,6 +76,9 @@ try {
     $kotlin += @("$main/plugin/PluginRuntimeMetrics.kt", "$main/plugin/v2/PluginLogSink.kt")
     $kotlin += @(Get-ChildItem ASM-Framework/src/main/kotlin,ASM-Framework/src/test/kotlin -Filter '*.kt' -Recurse -File | ForEach-Object FullName)
     $kotlin += @("$main/analytics/StatisticsRecordSize.kt", "$main/analytics/StatisticsVerdict.kt", "$test/analytics/StatisticsPolicyTest.kt")
+    # The fixtures are outside Gradle source sets and never ship in a host JAR.
+    $kotlin += @("$main/analytics/StatisticsBridge.kt", "$test/analytics/StatisticsRecordTest.kt")
+    $kotlin += @(Get-ChildItem tools/statistics-fixtures -File -Filter '*.kt' | ForEach-Object FullName)
     & $java '-Dfile.encoding=UTF-8' -cp $compilerCP org.jetbrains.kotlin.cli.jvm.K2JVMCompiler -no-reflect -no-stdlib -jvm-target 11 -classpath $testCP -d $classes @kotlin
     if ($LASTEXITCODE) { throw 'Kotlin policy compilation failed' }
 
