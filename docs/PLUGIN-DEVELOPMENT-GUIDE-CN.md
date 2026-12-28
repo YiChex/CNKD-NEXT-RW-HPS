@@ -91,7 +91,11 @@ public final class ExamplePlugin implements CnkdPlugin {
 }
 ```
 
-建议只在 `onEnable` 注册命令、事件和任务；`onReady` 只做轻量就绪处理；`onDisable` 必须快速、幂等。通过 `context.manage(resource)` 托管额外的 `AutoCloseable`，不要创建无法回收的裸线程。
+建议在 `onEnable` 注册命令、事件和任务。`onReady` 只做轻量就绪处理，`onDisable` 必须快速、幂等。通过 `context.manage(resource)` 托管额外的 `AutoCloseable`，避免创建无法回收的裸线程。
+
+从宿主 1.1.25 起，一次性任务执行完毕后会自动解除登记。周期任务若需提前结束，请保存返回的 `Registration` 并调用 `close()`。关闭后不会再启动下一次回调。已开始的回调可能继续运行，写入数据前应检查插件状态，避免重复提交。
+
+每个插件的命令队列最多容纳 32 个等待任务。控制台等待 2 秒后会尝试取消任务。明确提示执行前已取消时，该命令不会再运行。若提示执行结果未确认，请先检查插件日志和业务状态，再决定是否重试。
 
 ## 5. 线程和性能要求
 

@@ -107,7 +107,7 @@
 | `enableLobbySyncOptimization` | `true` | 大厅同步优化 |
 | `lobbyRefreshHeartbeatMillis` | `30000` | 大厅刷新心跳 |
 | `lobbyPacketHeartbeatMillis` | `30000` | 大厅数据包心跳 |
-| `latencyHeartbeatMillis` | `1000` | 延迟采样心跳 |
+| `latencyHeartbeatMillis` | `1000` | 轻量心跳的重复间隔，单位为毫秒，范围 `1000` 到 `60000`。旧默认值 `10000` 按 `1000` 处理。1.1.25 起保留毫秒精度，例如 `1500` 表示 1.5 秒。大厅成功执行 `reloadconfig` 后，已有心跳按新间隔重新计时 |
 | `enableLobbyGameSyncPacketFilter` | `true` | 游戏同步包合并/过滤 |
 | `lobbyGameSyncPacketHeartbeatMillis` | `3000` | 游戏同步包心跳 |
 | `lobbyGameSyncPacketJoinGraceMillis` | `180000` | 入房同步宽限时间 |
