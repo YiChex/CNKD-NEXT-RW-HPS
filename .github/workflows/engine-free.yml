@@ -1,0 +1,32 @@
+name: Engine-independent tests
+
+on:
+  push:
+    branches: [main, 'codex/**']
+    paths: ['server/**', '.github/workflows/engine-free.yml']
+  pull_request:
+    paths: ['server/**', '.github/workflows/engine-free.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: engine-free-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Compile API and tool, then run the engine-independent tests
+        shell: pwsh
+        run: ./server/tools/verify-engine-free.ps1

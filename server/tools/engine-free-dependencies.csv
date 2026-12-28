@@ -1,0 +1,11 @@
+path,sha256
+org/jetbrains/annotations/13.0/annotations-13.0.jar,ace2a10dc8e2d5fd34925ecac03e4988b2c0f851650c94b8cef49ba1bd111478
+org/ow2/asm/asm/9.7/asm-9.7.jar,adf46d5e34940bdf148ecdd26a9ee8eea94496a72034ff7141066b3eea5c4e9d
+com/google/code/gson/gson/2.10/gson-2.10.jar,0cdd163ce3598a20fc04eee71b140b24f6f2a3b35f0a499dbbdd9852e83fbfaf
+org/junit/platform/junit-platform-console-standalone/1.10.1/junit-platform-console-standalone-1.10.1.jar,b42eaa53d13576d17db5fb8b280722a6ae9e36daf95f4262bc6e96d4cb20725f
+org/jetbrains/intellij/deps/trove4j/1.0.20200330/trove4j-1.0.20200330.jar,c5fd725bffab51846bf3c77db1383c60aaaebfe1b7fe2f00d23fe1b7df0a439d
+org/jetbrains/kotlin/kotlin-reflect/1.6.10/kotlin-reflect-1.6.10.jar,3277ac102ae17aad10a55abec75ff5696c8d109790396434b496e75087854203
+org/jetbrains/kotlin/kotlin-stdlib/2.0.0/kotlin-stdlib-2.0.0.jar,240938c4aab8e73e888703e3e7d3f87383ffe5bd536d6d5e3c100d4cd0379fcf
+org/jetbrains/kotlin/kotlin-script-runtime/2.0.0/kotlin-script-runtime-2.0.0.jar,b57a14387a504f1d3d8634899a830cb0bc5fe1adb86a62cc65d940fe982b04f9
+org/jetbrains/kotlin/kotlin-compiler-embeddable/2.0.0/kotlin-compiler-embeddable-2.0.0.jar,eb8ae09df38e212eec3965cafa97ab08112773fe2e870ebeb6131b8f69bfb92e
+org/jetbrains/kotlin/kotlin-daemon-embeddable/2.0.0/kotlin-daemon-embeddable-2.0.0.jar,b907a36e9cfa587ca0523793d89eb2ea9bb545456935f180e12422486c14049f
