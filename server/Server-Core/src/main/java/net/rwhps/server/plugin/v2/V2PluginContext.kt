@@ -231,22 +231,13 @@ internal class V2PluginContext(
         private val context: V2PluginContext,
         private val scope: PluginResourceScope
     ): PluginCommands {
-        private class Definition(
-            val name: String,
-            val parameters: String,
-            val description: String,
-            val executor: CommandExecutor
-        ) {
-            @Volatile var installedHandler: CommandHandler? = null
-            @Volatile var installedCommand: CommandHandler.Command? = null
-        }
-
         private val dispatcher = PluginCommandDispatcher(context.pluginId()).also(scope::manage)
-
-        private val consoleDefinitions = CopyOnWriteArrayList<Definition>()
-        private val playerDefinitions = CopyOnWriteArrayList<Definition>()
-        @Volatile private var consoleHandler: CommandHandler? = null
-        @Volatile private var playerHandler: CommandHandler? = null
+        private val console = PluginCommandBindings<StrCons>(scope) { binding, args, output ->
+            invoke(binding, args, null, output)
+        }
+        private val players = PluginCommandBindings<PlayerHess>(scope) { binding, args, player ->
+            invoke(binding, args, player, StrCons { message -> player.sendSystemMessage(message) })
+        }
 
         override fun registerConsole(
             name: String,
@@ -255,7 +246,7 @@ internal class V2PluginContext(
             executor: CommandExecutor
         ): Registration {
             context.requireCapability(V2PluginCapabilities.CONSOLE_COMMANDS)
-            return register(consoleDefinitions, consoleHandler, Definition(name, parameters, description, executor), false)
+            return console.register(name, parameters, description, executor)
         }
 
         override fun registerPlayer(
@@ -265,88 +256,20 @@ internal class V2PluginContext(
             executor: CommandExecutor
         ): Registration {
             context.requireCapability(V2PluginCapabilities.PLAYER_COMMANDS)
-            return register(playerDefinitions, playerHandler, Definition(name, parameters, description, executor), true)
+            return players.register(name, parameters, description, executor)
         }
 
-        fun attachConsole(handler: CommandHandler) {
-            consoleHandler = handler
-            consoleDefinitions.forEach { install(handler, it, false) }
-        }
+        fun attachConsole(handler: CommandHandler) = console.attach(handler)
+        fun attachPlayer(handler: CommandHandler) = players.attach(handler)
 
-        fun attachPlayer(handler: CommandHandler) {
-            playerHandler = handler
-            playerDefinitions.forEach { install(handler, it, true) }
-        }
-
-        private fun register(
-            definitions: CopyOnWriteArrayList<Definition>,
-            handler: CommandHandler?,
-            definition: Definition,
-            playerCommand: Boolean
-        ): Registration {
-            require(definition.name.isNotBlank()) { "Command name cannot be blank" }
-            require(definitions.none { it.name.equals(definition.name, ignoreCase = true) }) {
-                "Plugin command '${definition.name}' is already registered"
-            }
-            // Parse command metadata before retaining the definition.
-            CommandHandler.Command(definition.name, definition.parameters, definition.description, CommandHandler.CommandRunner<Any?> { _, _ -> })
-            definitions.add(definition)
-            try {
-                handler?.let { install(it, definition, playerCommand) }
-                return scope.registration {
-                    definitions.remove(definition)
-                    uninstall(definition)
-                }
-            } catch (error: Throwable) {
-                definitions.remove(definition)
-                uninstall(definition)
-                throw error
-            }
-        }
-
-        private fun uninstall(definition: Definition) {
-            val installedHandler = definition.installedHandler
-            val installedCommand = definition.installedCommand
-            if (installedHandler != null && installedCommand != null) {
-                installedHandler.removeCommand(definition.name, installedCommand)
-            }
-            definition.installedHandler = null
-            definition.installedCommand = null
-        }
-
-        private fun install(handler: CommandHandler, definition: Definition, playerCommand: Boolean) {
-            check(!handler.containsCommand(definition.name)) {
-                "Plugin command '${definition.name}' conflicts with an existing command"
-            }
-            val command = if (playerCommand) {
-                handler.register(
-                    definition.name,
-                    definition.parameters,
-                    definition.description,
-                    CommandHandler.CommandRunner<PlayerHess> { args, player ->
-                        invoke(definition, args, player, StrCons { message -> player.sendSystemMessage(message) })
-                    }
-                )
-            } else {
-                handler.register(
-                    definition.name,
-                    definition.parameters,
-                    definition.description,
-                    CommandHandler.CommandRunner<StrCons> { args, output -> invoke(definition, args, null, output) }
-                )
-            }
-            definition.installedHandler = handler
-            definition.installedCommand = command
-        }
-
-        private fun invoke(definition: Definition, args: Array<String>, player: PlayerHess?, output: StrCons) {
+        private fun invoke(binding: PluginCommandBindings.Binding, args: Array<String>, player: PlayerHess?, output: StrCons) {
             if (!context.isActive()) {
                 output("Plugin '${context.pluginId()}' is not active")
                 return
             }
             val allowReply = AtomicBoolean(true)
             val reply = StrCons { if (allowReply.get()) output(it) }
-            val future = dispatcher.submit(Runnable { execute(definition, args.copyOf(), player, reply) })
+            val future = dispatcher.submit(Runnable { execute(binding, args.copyOf(), player, reply) })
             if (future == null) {
                 output("Plugin command queue is full or stopped; please retry.")
                 return
@@ -365,12 +288,12 @@ internal class V2PluginContext(
             }
         }
 
-        private fun execute(definition: Definition, args: Array<String>, player: PlayerHess?, output: StrCons) {
-            if (!context.isActive() || definition.installedCommand == null) return
+        private fun execute(binding: PluginCommandBindings.Binding, args: Array<String>, player: PlayerHess?, output: StrCons) {
+            if (!context.isActive() || !binding.active) return
 
             try {
                 V2PluginExecution.withContextClassLoader(context.pluginClassLoader) {
-                    definition.executor.execute(object: CommandInvocation {
+                    binding.executor.execute(object: CommandInvocation {
                         override fun arguments(): List<String> = Collections.unmodifiableList(args.toList())
                         override fun player(): Optional<PlayerSnapshot> = Optional.ofNullable(player?.let(context::snapshot))
                         override fun reply(message: String) = output(message.take(2_000))
@@ -382,7 +305,7 @@ internal class V2PluginContext(
                     throw error
                 }
                 context.runtimeMetrics.recordCommandFailure()
-                context.logger().error("Command '${definition.name}' failed", error)
+                context.logger().error("Command '${binding.command.text}' failed", error)
                 output("Plugin command failed: ${error.message ?: error.javaClass.simpleName}")
             }
         }

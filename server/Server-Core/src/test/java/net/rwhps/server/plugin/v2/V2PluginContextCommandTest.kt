@@ -10,6 +10,9 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Path
+import java.util.concurrent.CyclicBarrier
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 class V2PluginContextCommandTest {
     @TempDir
@@ -182,6 +185,93 @@ class V2PluginContextCommandTest {
             assertTrue(handles.none { it.isActive })
         } finally {
             scope.close()
+        }
+    }
+
+    @Test
+    fun repeatedAndMigratedHandlersReleaseOnlyTheirOwnCommands() {
+        val scope = PluginResourceScope("example.move")
+        val context = context(scope, setOf(V2PluginCapabilities.CONSOLE_COMMANDS))
+        val old = CommandHandler(".")
+        val next = CommandHandler(".")
+        val handle = context.commands().registerConsole("hello", "", "test") { it.reply("hi") }
+        context.attachConsoleCommands(old)
+        context.attachConsoleCommands(old)
+        assertEquals(1, old.commandList.size)
+        context.attachConsoleCommands(next)
+        assertTrue(old.commandList.isEmpty())
+        var reply = ""
+        next.handleMessage(".hello", StrCons { reply = it })
+        assertEquals("hi", reply)
+        next.register("HELLO", "replacement") { _: Array<String> -> }
+        handle.close()
+        scope.close()
+        assertEquals("replacement", next.commandList.single().description)
+    }
+
+    @Test
+    fun conflictDuringMigrationLeavesOldCommandsAndNoPartialNewEntries() {
+        val scope = PluginResourceScope("example.conflict")
+        val context = context(scope, setOf(V2PluginCapabilities.CONSOLE_COMMANDS))
+        val old = CommandHandler(".")
+        val next = CommandHandler(".")
+        next.register("second", "original") { _: Array<String> -> }
+        for (name in listOf("first", "second")) context.commands().registerConsole(name, "", "test") {}
+        context.attachConsoleCommands(old)
+        assertThrows(IllegalStateException::class.java) { context.attachConsoleCommands(next) }
+        assertEquals(listOf("first", "second"), old.commandList.map { it.text })
+        assertEquals(listOf("original"), next.commandList.map { it.description })
+        scope.close()
+        assertTrue(old.commandList.isEmpty())
+        assertEquals("original", next.commandList.single().description)
+    }
+
+    @Test
+    fun migratingPlayerCommandsAndClosingDoesNotLeaveOldCallbacks() {
+        val scope = PluginResourceScope("example.players")
+        val context = context(scope, setOf(V2PluginCapabilities.PLAYER_COMMANDS))
+        val first = CommandHandler(".")
+        val second = CommandHandler(".")
+        context.commands().registerPlayer("example", "[name]", "test") {}
+        context.attachPlayerCommands(first)
+        context.attachPlayerCommands(second)
+        assertTrue(first.commandList.isEmpty())
+        assertEquals("example", second.commandList.single().text)
+        scope.close()
+        assertTrue(second.commandList.isEmpty())
+    }
+
+    @Test
+    fun closingDuringMigrationLeavesNeitherHandlerBound() {
+        val pool = Executors.newFixedThreadPool(2)
+        try {
+            repeat(100) {
+                val scope = PluginResourceScope("example.race")
+                val context = context(scope, setOf(V2PluginCapabilities.CONSOLE_COMMANDS))
+                val first = CommandHandler(".")
+                val next = CommandHandler(".")
+                context.commands().registerConsole("moving", "", "test") {}
+                context.attachConsoleCommands(first)
+                val gate = CyclicBarrier(2)
+                val move = pool.submit {
+                    gate.await(3, TimeUnit.SECONDS)
+                    try {
+                        context.attachConsoleCommands(next)
+                    } catch (closed: IllegalStateException) {
+                        if (scope.isActive()) throw closed
+                    }
+                }
+                val close = pool.submit {
+                    gate.await(3, TimeUnit.SECONDS)
+                    scope.close()
+                }
+                move.get(5, TimeUnit.SECONDS)
+                close.get(5, TimeUnit.SECONDS)
+                assertTrue(first.commandList.isEmpty())
+                assertTrue(next.commandList.isEmpty())
+            }
+        } finally {
+            pool.shutdownNow()
         }
     }
 

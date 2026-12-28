@@ -20,6 +20,7 @@ import net.rwhps.server.plugin.PluginRuntimeState
 import net.rwhps.server.plugin.PluginsLoad.Companion.addPluginClass
 import net.rwhps.server.plugin.PluginsLoad.Companion.resultPluginData
 import net.rwhps.server.plugin.v2.PluginEventDispatcher
+import net.rwhps.server.plugin.v2.V2PluginAdapter
 import net.rwhps.server.plugin.v2.V2PluginLogRuntime
 import net.rwhps.server.struct.list.Seq
 import net.rwhps.server.util.annotations.DidNotFinish
@@ -136,35 +137,41 @@ object PluginManage {
         PluginLifecycleExecutor.runPhase(pluginSnapshot(), "onEnable", PluginRuntimeState.ENABLED) { it.onEnable() }
     }
 
+    // V2 publishes a complete set while it owns its binding lock. A second,
+    // outer transaction could publish a stale binding after the scope closed.
+    private fun registerCommands(plugin: Plugin, handler: CommandHandler, action: Runnable) {
+        if (plugin is V2PluginAdapter) action.run() else handler.runRegistrationTransaction(action)
+    }
+
     fun runRegisterCoreCommands(handler: CommandHandler) {
         PluginLifecycleExecutor.runPhase(pluginSnapshot(), "registerCoreCommands") { plugin ->
-            handler.runRegistrationTransaction { plugin.registerCoreCommands(handler) }
+            registerCommands(plugin, handler) { plugin.registerCoreCommands(handler) }
         }
     }
 
     fun runRegisterServerCommands(handler: CommandHandler) {
         PluginLifecycleExecutor.runPhase(pluginSnapshot(), "registerServerCommands") { plugin ->
-            handler.runRegistrationTransaction { plugin.registerServerCommands(handler) }
+            registerCommands(plugin, handler) { plugin.registerServerCommands(handler) }
         }
     }
 
     @PrivateMark
     fun runRegisterRelayCommands(handler: CommandHandler) {
         PluginLifecycleExecutor.runPhase(pluginSnapshot(), "registerRelayCommands") { plugin ->
-            handler.runRegistrationTransaction { plugin.registerRelayCommands(handler) }
+            registerCommands(plugin, handler) { plugin.registerRelayCommands(handler) }
         }
     }
 
     fun runRegisterServerClientCommands(handler: CommandHandler) {
         PluginLifecycleExecutor.runPhase(pluginSnapshot(), "registerServerClientCommands") { plugin ->
-            handler.runRegistrationTransaction { plugin.registerServerClientCommands(handler) }
+            registerCommands(plugin, handler) { plugin.registerServerClientCommands(handler) }
         }
     }
 
     @PrivateMark
     fun runRegisterRelayClientCommands(handler: CommandHandler) {
         PluginLifecycleExecutor.runPhase(pluginSnapshot(), "registerRelayClientCommands") { plugin ->
-            handler.runRegistrationTransaction { plugin.registerRelayClientCommands(handler) }
+            registerCommands(plugin, handler) { plugin.registerRelayClientCommands(handler) }
         }
     }
 
