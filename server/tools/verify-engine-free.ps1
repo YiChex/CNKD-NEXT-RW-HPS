@@ -54,6 +54,7 @@ try {
     $main = 'Server-Core/src/main/java/net/rwhps/server'
     $test = 'Server-Core/src/test/java/net/rwhps/server'
     $units = @(
+        'dependent/redirections/game/CooperativeSurvivalVerdictTransformer',
         'game/room/RoomOperation', 'game/room/SurvivalHumanRoster', 'plugin/GetVersion', 'plugin/v2/V2PluginExecution', 'util/game/SystemMessageTextSupport',
         'plugin/beta/UpListSnapshotSupport', 'plugin/beta/UpListResponseSupport', 'plugin/beta/UpListRequestThrottle'
     )

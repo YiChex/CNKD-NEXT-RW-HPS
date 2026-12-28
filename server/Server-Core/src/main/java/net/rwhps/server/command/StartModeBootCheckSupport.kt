@@ -9,6 +9,8 @@ package net.rwhps.server.command
 
 import net.rwhps.server.core.RuntimeModeSupport
 import net.rwhps.server.data.global.Data
+import net.rwhps.server.dependent.redirections.game.CooperativeSurvivalVerdictTransformer
+import net.rwhps.server.game.manage.HeadlessModuleManage
 import net.rwhps.server.plugin.internal.headless.support.SingleRoomLowLatencyProfiles
 import net.rwhps.server.plugin.internal.headless.support.SingleRoomLowLatencySupport
 import net.rwhps.server.plugin.internal.headless.support.StartModeAutoStartSupport
@@ -28,6 +30,14 @@ internal object StartModeBootCheckSupport {
             "on:${Data.configStartMode.lockMap.ifBlank { "<blank>" }}"
         } else {
             "off"
+        }
+        val loader = if (HeadlessModuleManage.initHPS()) HeadlessModuleManage.hps.useClassLoader else null
+        val survival = CooperativeSurvivalVerdictTransformer.status(loader)
+        if (survival.verdict == "native_fallback") {
+            warnings += "Cooperative survival verdict did not match this engine. Native HQ rules remain active."
+        }
+        if (survival.resync !in setOf("not_observed", "guard_observed")) {
+            warnings += "Survival resync completion hook was not verified. Check the engine and class cache."
         }
         val metricsMode = if (lowLatencyConfig.metricsEnabled) "test" else "production"
 
@@ -74,6 +84,8 @@ internal object StartModeBootCheckSupport {
         lines += "boot.maxPlayer=${Data.configServer.maxPlayer}"
         lines += "boot.maxUnit=${Data.configServer.maxUnit}"
         lines += "boot.mapLock=$mapLockSummary"
+        lines += "boot.survival.resync=${survival.resync}"
+        lines += "boot.survival.verdict=${survival.verdict}"
         lines += "boot.lowLatency.enabled=${lowLatencyConfig.enabled}"
         lines += "boot.lowLatency.profile=$lowLatencyProfile"
         lines += "boot.lowLatency.mode=$metricsMode"

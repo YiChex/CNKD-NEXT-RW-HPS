@@ -40,8 +40,8 @@ class ValueLinkRedirections: MainRedirections {
 
         // Repair the headless local reference after resync. Before a native survival
         // verdict, let another member of the same human alliance hold it if needed.
-        redirectL(MethodTypeInfoValue("com/corrodinggames/rts/gameFramework/y", "a",
-            "(Lcom/corrodinggames/rts/gameFramework/j/k;ZZZ)Z", false, HessSurvivalResyncBinding::class.java).onTrueReturn())
+        redirectL(MethodTypeInfoValue(CooperativeSurvivalVerdictTransformer.LOADER, "a",
+            CooperativeSurvivalVerdictTransformer.LOAD_DESC, false, HessSurvivalResyncBinding::class.java).onTrueReturn())
         redirectL(MethodTypeInfoValue("com/corrodinggames/rts/gameFramework/n/f", "c", "(F)V", true,
             HessSurvivalResyncBinding::class.java))
 

@@ -14,17 +14,21 @@ import org.objectweb.asm.tree.FieldInsnNode
 import org.objectweb.asm.tree.FieldNode
 import org.objectweb.asm.tree.InsnList
 import org.objectweb.asm.tree.JumpInsnNode
+import org.objectweb.asm.tree.LdcInsnNode
 import org.objectweb.asm.tree.MethodInsnNode
 import org.objectweb.asm.tree.TypeInsnNode
 import org.objectweb.asm.tree.VarInsnNode
 import java.lang.instrument.ClassFileTransformer
 import java.security.ProtectionDomain
+import java.util.WeakHashMap
 
 /** Only adjusts the native survival HQ verdict. The engine still owns waves, victory and defeat. */
 internal object CooperativeSurvivalVerdictTransformer : ClassFileTransformer {
     internal const val MISSION = "com/corrodinggames/rts/gameFramework/n/f"
     internal const val PATCH_MARKER = "cnkdCooperativeUnitVerdict"
     internal const val BRIDGE = "com/corrodinggames/rts/gameFramework/j/HessSurvivalResyncBinding"
+    internal const val LOADER = "com/corrodinggames/rts/gameFramework/y"
+    internal const val LOAD_DESC = "(Lcom/corrodinggames/rts/gameFramework/j/k;ZZZ)Z"
     private const val ENGINE = "com/corrodinggames/rts/gameFramework/l"
     private const val UNIT = "com/corrodinggames/rts/game/units/am"
     private const val COMMAND_CENTER = "com/corrodinggames/rts/game/units/d/e"
@@ -41,14 +45,51 @@ internal object CooperativeSurvivalVerdictTransformer : ClassFileTransformer {
 
     fun isPatched(type: Class<*>): Boolean = patchedClasses.get(type)
 
+    // Only report observations for this instance. Never load a game class to probe it.
+    data class Status(val resync: String = "not_observed", val verdict: String = "not_observed")
+    private val observations = WeakHashMap<ClassLoader, Status>()
+
+    @Synchronized fun status(loader: ClassLoader?): Status = observations[loader] ?: Status()
+
+    @Synchronized private fun record(loader: ClassLoader, update: (Status) -> Status) {
+        observations[loader] = update(status(loader))
+    }
+
+    // Registered after AsmAgent. Inspect its output without changing the load method here.
+    private fun resyncStatus(bytes: ByteArray): String {
+        val node = ClassNode()
+        ClassReader(bytes).accept(node, ClassReader.SKIP_DEBUG or ClassReader.SKIP_FRAMES)
+        val method = node.methods.singleOrNull { it.name == "a" && it.desc == LOAD_DESC }
+            ?: return "missing_method"
+        val marker = "L$LOADER;a${LOAD_DESC}LE:onTrue"
+        val tagged = method.instructions.any { it is LdcInsnNode && it.cst == marker }
+        val handler = method.instructions.any {
+            it is MethodInsnNode && it.owner == BRIDGE && it.name == "invoke"
+        }
+        return if (tagged && handler) "guard_observed" else "guard_missing"
+    }
+
     override fun transform(
         loader: ClassLoader?, className: String?, classBeingRedefined: Class<*>?,
         protectionDomain: ProtectionDomain?, classfileBuffer: ByteArray
     ): ByteArray? {
-        if (className != MISSION || classBeingRedefined != null || loader == null) return null
+        if (classBeingRedefined != null || loader == null) return null
+        if (className == LOADER) {
+            val observed = try {
+                resyncStatus(classfileBuffer)
+            } catch (_: RuntimeException) {
+                "inspection_failed"
+            }
+            record(loader) { it.copy(resync = observed) }
+            return null
+        }
+        if (className != MISSION) return null
         return try {
-            patch(classfileBuffer)
+            val result = patch(classfileBuffer)
+            record(loader) { it.copy(verdict = if (result != null) "transformed" else "marker_present") }
+            result
         } catch (error: RuntimeException) {
+            record(loader) { it.copy(verdict = "native_fallback") }
             System.err.println("[Headless] Falling back to native survival HQ verdict: ${error.message}")
             null
         }
