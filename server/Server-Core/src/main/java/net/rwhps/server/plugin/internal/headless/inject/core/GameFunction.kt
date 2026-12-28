@@ -13,6 +13,8 @@ import com.corrodinggames.rts.game.i
 import net.rwhps.server.dependent.redirections.game.clas.GameLoopOperationDrain
 import net.rwhps.server.game.headless.core.AbstractGameFunction
 import net.rwhps.server.util.log.Log
+import net.rwhps.server.plugin.internal.headless.support.GameQueueMetrics
+import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
@@ -158,48 +160,66 @@ class GameFunction : AbstractGameFunction {
         val completion = CountDownLatch(1)
         val state = AtomicReference(OperationState.QUEUED)
         val failure = AtomicReference<Throwable?>(null)
+        val metrics = GameQueueMetrics.shared
+        val queuedAt = System.nanoTime()
         val queuedOperation = Runnable {
             if (!state.compareAndSet(OperationState.QUEUED, OperationState.RUNNING)) {
                 completion.countDown()
                 return@Runnable
             }
 
+            val startedAt = System.nanoTime()
+            metrics.recordStart(startedAt - queuedAt)
             gameLoopThread = Thread.currentThread()
             try {
                 run.run()
             } catch (error: Throwable) {
                 failure.set(error)
             } finally {
+                metrics.recordFinish(System.nanoTime() - startedAt)
                 state.set(OperationState.COMPLETED)
                 completion.countDown()
             }
         }
 
-        if (!enqueueGameThreadOperation(queuedOperation)) {
-            return false
+        val queue = enqueueGameThreadOperation(queuedOperation) ?: return false
+
+        // Only the successful QUEUED -> CANCELLED transition can unlink this task.
+        // Never scan the queue on the normal path or displace a running operation.
+        fun cancelBeforeStart(): Boolean {
+            if (!state.compareAndSet(OperationState.QUEUED, OperationState.CANCELLED)) return false
+            queue.remove(queuedOperation)
+            metrics.recordCancellation()
+            return true
         }
 
         val completed = try {
             completion.await(waitMillis, TimeUnit.MILLISECONDS)
         } catch (error: InterruptedException) {
-            if (state.compareAndSet(OperationState.QUEUED, OperationState.CANCELLED)) {
+            if (cancelBeforeStart()) {
                 Thread.currentThread().interrupt()
                 Log.warn("[Headless] Game-thread operation wait was interrupted before execution", error)
                 return false
             }
 
             Log.warn("[Headless] Game-thread operation wait was interrupted after execution started", error)
-            awaitCompletionUninterruptibly(completion, GAME_THREAD_OPERATION_HARD_CAP_MILLIS)
-            failure.get()?.let { failureError ->
-                Log.error("[Headless] Game-thread operation failed", failureError)
-                return false
+            try {
+                if (!awaitCompletionUninterruptibly(completion, GAME_THREAD_OPERATION_HARD_CAP_MILLIS)) {
+                    metrics.recordRunningTimeout()
+                    return false
+                }
+                failure.get()?.let { failureError ->
+                    Log.error("[Headless] Game-thread operation failed", failureError)
+                    return false
+                }
+                return state.get() == OperationState.COMPLETED
+            } finally {
+                Thread.currentThread().interrupt()
             }
-            Thread.currentThread().interrupt()
-            return state.get() == OperationState.COMPLETED
         }
 
         if (!completed) {
-            val cancelledBeforeStart = state.compareAndSet(OperationState.QUEUED, OperationState.CANCELLED)
+            val cancelledBeforeStart = cancelBeforeStart()
             if (!cancelledBeforeStart) {
                 // Once the game thread has entered the callback, returning false would let
                 // lifecycle callers start a second reset while the first one is still running.
@@ -213,6 +233,7 @@ class GameFunction : AbstractGameFunction {
                     GAME_THREAD_OPERATION_HARD_CAP_MILLIS
                 )
                 if (!finished) {
+                    metrics.recordRunningTimeout()
                     Log.error(
                         "[Headless] Game-thread operation is STILL running " +
                             "${GAME_THREAD_OPERATION_HARD_CAP_MILLIS}ms after the initial " +
@@ -245,14 +266,14 @@ class GameFunction : AbstractGameFunction {
     /** Returns true if the latch reached zero within [timeoutMillis]. */
     private fun awaitCompletionUninterruptibly(completion: CountDownLatch, timeoutMillis: Long): Boolean {
         var interrupted = false
-        val deadline = System.currentTimeMillis() + timeoutMillis
+        val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMillis)
         while (true) {
-            val remaining = deadline - System.currentTimeMillis()
+            val remaining = deadline - System.nanoTime()
             if (remaining <= 0L) {
                 break
             }
             try {
-                if (completion.await(remaining, TimeUnit.MILLISECONDS)) {
+                if (completion.await(remaining, TimeUnit.NANOSECONDS)) {
                     break
                 }
             } catch (_: InterruptedException) {
@@ -271,12 +292,11 @@ class GameFunction : AbstractGameFunction {
         })
     }
 
-    private fun enqueueGameThreadOperation(operation: Runnable): Boolean {
+    private fun enqueueGameThreadOperation(operation: Runnable): ConcurrentLinkedQueue<*>? {
         return runCatching {
             val engine = GameEngine.gameEngine as? i
                 ?: error("Headless game loop queue is unavailable")
             val queue = engine.k
-            queue.add(operation)
             /*
              * P0-STALL: hand the proven queue to the drain, so the drain no longer has to reflect
              * its way to it and cannot silently fail when `l.B()` returns an `l` rather than an `i`.
@@ -291,10 +311,11 @@ class GameFunction : AbstractGameFunction {
              * true and should not be stated as if it covered both copies.
              */
             GameLoopOperationDrain.registerEngineQueue(queue)
-            true
+            queue.add(operation)
+            queue
         }.getOrElse { error ->
             Log.error("[Headless] Failed to queue game-thread operation", error)
-            false
+            null
         }
     }
 

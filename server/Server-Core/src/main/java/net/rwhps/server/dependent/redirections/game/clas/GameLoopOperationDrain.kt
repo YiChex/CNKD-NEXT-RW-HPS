@@ -9,7 +9,9 @@ package net.rwhps.server.dependent.redirections.game.clas
 
 import com.corrodinggames.rts.game.i
 import net.rwhps.asm.api.listener.RedirectionListener
+import net.rwhps.server.plugin.internal.headless.support.EngineQueueDrain
 import net.rwhps.server.plugin.internal.headless.support.GameLoopLivenessPolicy
+import net.rwhps.server.plugin.internal.headless.support.GameQueueMetrics
 import net.rwhps.server.util.log.Log
 import java.lang.reflect.Field
 import java.util.concurrent.ConcurrentLinkedQueue
@@ -448,39 +450,33 @@ object GameLoopOperationDrain : RedirectionListener {
     }
 
     internal fun drain(queue: ConcurrentLinkedQueue<*>) {
-        while (true) {
-            val operation = queue.poll() ?: return
-            try {
-                (operation as? Runnable)?.run() ?: error("game_loop_queue_entry_not_runnable")
-            } catch (error: Throwable) {
-                if (error is VirtualMachineError || error is ThreadDeath) {
-                    throw error
-                }
-                val failures = queueDrainFailureCount.incrementAndGet()
-                lastQueueDrainError = error.message?.take(240) ?: error::class.java.simpleName
-                /*
-                 * A1-08 (independent audit): this used to log unconditionally, per failed queue
-                 * entry, per frame. Each line carries a stack trace and is ERROR level -- and
-                 * ERROR is deliberately NOT capped by the LogCore WARN budget (R1), because
-                 * genuine ERRORs must never be evicted. So a persistently failing operation would
-                 * write a full stack every frame and could fill the 8 MB active log in seconds,
-                 * which would in turn evict the very ERRORs it was writing.
-                 *
-                 * Keep the FIRST failure loud and complete (that is the one an operator needs),
-                 * then rate-limit to one line per interval with a running count, so a sustained
-                 * fault stays visible without consuming the rotation budget.
-                 */
-                val now = System.currentTimeMillis()
-                val firstFailure = failures == 1L
-                if (firstFailure || now - lastQueueDrainLogAtMillis >= QUEUE_DRAIN_LOG_INTERVAL_MILLIS) {
-                    lastQueueDrainLogAtMillis = now
-                    Log.error(
-                        "[Headless] Game-loop queue operation failed; continuing to drain the queue " +
-                            "(failures=$failures, first=${firstFailure})",
-                        error
-                    )
-                }
-            }
+        EngineQueueDrain.drain(queue, GameQueueMetrics.shared) { recordDrainFailure(it) }
+    }
+
+    private fun recordDrainFailure(error: Throwable) {
+        val failures = queueDrainFailureCount.incrementAndGet()
+        lastQueueDrainError = error.message?.take(240) ?: error::class.java.simpleName
+        /*
+         * A1-08 (independent audit): this used to log unconditionally, per failed queue
+         * entry, per frame. Each line carries a stack trace and is ERROR level -- and
+         * ERROR is deliberately NOT capped by the LogCore WARN budget (R1), because
+         * genuine ERRORs must never be evicted. So a persistently failing operation would
+         * write a full stack every frame and could fill the 8 MB active log in seconds,
+         * which would in turn evict the very ERRORs it was writing.
+         *
+         * Keep the FIRST failure loud and complete (that is the one an operator needs),
+         * then rate-limit to one line per interval with a running count, so a sustained
+         * fault stays visible without consuming the rotation budget.
+         */
+        val now = System.currentTimeMillis()
+        val firstFailure = failures == 1L
+        if (firstFailure || now - lastQueueDrainLogAtMillis >= QUEUE_DRAIN_LOG_INTERVAL_MILLIS) {
+            lastQueueDrainLogAtMillis = now
+            Log.error(
+                "[Headless] Game-loop queue operation failed; continuing to drain the queue " +
+                    "(failures=$failures, first=${firstFailure})",
+                error
+            )
         }
     }
 }

@@ -63,13 +63,14 @@ try {
         'BattleRoomLobbyRecoveryPolicy', 'BattleRoomTransitionPolicy', 'GameOverSettlePolicy',
         'GameSyncSafetyPolicy', 'LatencySampleWindow', 'MapPingMessageWhitelist',
         'OriginalSurrenderPacketProbe', 'StartModeHostAuthorityPolicy', 'StartModeNoNukesPriorityPolicy',
-        'StartModePersistentAuthorityPolicy', 'TeamSurrenderVotePolicy', 'SurvivalBuildingCounts'
+        'StartModePersistentAuthorityPolicy', 'TeamSurrenderVotePolicy', 'SurvivalBuildingCounts', 'EngineQueueDrain'
     )
     $units += @($policies | ForEach-Object { "plugin/internal/headless/support/$_" })
     $kotlin = foreach ($unit in $units) {
         "$main/$unit.kt"
         "$test/${unit}Test.kt"
     }
+    $kotlin += @("$main/plugin/internal/headless/support/GameQueueMetrics.kt")
     $kotlin += @("$main/plugin/PluginRuntimeMetrics.kt", "$main/plugin/v2/PluginLogSink.kt")
     $kotlin += @(Get-ChildItem ASM-Framework/src/main/kotlin,ASM-Framework/src/test/kotlin -Filter '*.kt' -Recurse -File | ForEach-Object FullName)
     $kotlin += @("$main/analytics/StatisticsBuffer.kt", "$main/analytics/StatisticsVerdict.kt", "$test/analytics/StatisticsPolicyTest.kt")

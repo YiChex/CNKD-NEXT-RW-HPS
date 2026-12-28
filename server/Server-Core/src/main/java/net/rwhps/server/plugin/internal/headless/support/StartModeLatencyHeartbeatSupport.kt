@@ -107,7 +107,7 @@ internal object StartModeLatencyHeartbeatSupport {
             "latency.displayState=${assessment.state}",
             "latency.displayAdvice=${assessment.advice}",
             "latency.taskActive=${Threads.containsTimeTask(CallTimeTask.LatencyHeartbeatTask)}"
-        ) + loopHealthDiagnostics()
+        ) + loopHealthDiagnostics() + GameQueueMetrics.shared.diagnostics()
     }
 
     /**
