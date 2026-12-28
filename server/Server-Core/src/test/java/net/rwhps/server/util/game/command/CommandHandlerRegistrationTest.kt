@@ -75,4 +75,27 @@ class CommandHandlerRegistrationTest {
         assertEquals(CommandHandler.ResponseType.valid, handler.handleMessage(".pluginlog status").type)
         assertEquals("status", result)
     }
+
+    @Test
+    fun helpResultsAreDetachedAndStableDuringReplacement() {
+        val handler = CommandHandler(".")
+        handler.register("hello", "old") { _: Array<String> -> }
+        val listed = handler.commandList
+        handler.register("Hello", "new") { _: Array<String> -> }
+        assertEquals("old", listed.single().description)
+        listed.clear()
+        assertEquals("new", handler.commandList.single().description)
+    }
+
+    @Test
+    fun quotedArgumentsAndVariadicTextRetainTheirDispatchSemantics() {
+        val handler = CommandHandler(".")
+        var received = listOf<String>()
+        handler.register("test", "<name> [text...]", "test") { args: Array<String> -> received = args.toList() }
+        assertEquals(CommandHandler.ResponseType.fewArguments, handler.handleMessage(".test").type)
+        assertEquals(CommandHandler.ResponseType.valid, handler.handleMessage(".TEST \"blue team\" two words").type)
+        assertEquals(listOf("blue team", "two words"), received)
+        assertEquals(CommandHandler.ResponseType.valid, handler.handleMessage(".test one").type)
+        assertEquals(listOf("one"), received)
+    }
 }

@@ -10,33 +10,26 @@
 package net.rwhps.server.util.game.command;
 
 import net.rwhps.server.func.ConsSeq;
-import net.rwhps.server.struct.map.ObjectMap;
 import net.rwhps.server.struct.list.Seq;
 
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Locale;
-import java.util.Map;
+import java.util.Collection;
 
 /**
  * @author Dr (dr@der.kim)
  */
 @SuppressWarnings("unchecked")
 public class CommandHandler {
-    private final ObjectMap<String, Command> commands = new ObjectMap<>(16);
-    private final Seq<Command> orderedCommands = new Seq<>();
-    private String prefix;
+    private final CommandRegistry<Command> registry;
 
     /**
      * Creates a command handler with a specific command prefix.
      */
     public CommandHandler(String prefix) {
-        this.prefix = prefix;
+        registry = new CommandRegistry<>(prefix);
     }
 
     public void setPrefix(String prefix) {
-        this.prefix = prefix;
+        registry.setPrefix(prefix);
     }
 
     /**
@@ -47,7 +40,9 @@ public class CommandHandler {
     }
 
     public CommandResponse handleMessage(String message, Object params) {
-        if (message == null || (!message.startsWith(prefix))) {
+        CommandRegistry.Table<Command> table = registry.view();
+        String prefix = table.prefix();
+        if (message == null || !message.startsWith(prefix)) {
             return new CommandResponse(ResponseType.noCommand, null, null);
         }
 
@@ -67,11 +62,10 @@ public class CommandHandler {
         String commandstr = firstWhitespace == -1 ? message : message.substring(0, firstWhitespace);
         String argstr = firstWhitespace == -1 ? "" : message.substring(firstWhitespace + 1).trim();
 
-        Seq<String> result = new Seq<>();
-
-        Command command = commands.get(normalizeCommandName(commandstr));
+        Command command = table.get(commandstr);
 
         if (command != null) {
+            Seq<String> result = new Seq<>(command.params.length);
             int index = 0;
             boolean satisfied = false;
 
@@ -172,44 +166,20 @@ public class CommandHandler {
     }
 
     public void removeCommand(String text) {
-        String key = normalizeCommandName(text);
-        Command c = commands.get(key);
-        if (c == null) {
-            return;
-        }
-        commands.remove(key);
-        orderedCommands.remove(c);
+        registry.remove(text, null, false);
     }
 
     public boolean removeCommand(String text, Command expected) {
-        String key = normalizeCommandName(text);
-        Command current = commands.get(key);
-        if (current != expected) {
-            return false;
-        }
-        commands.remove(key);
-        orderedCommands.remove(current);
-        return true;
+        return registry.remove(text, expected, true);
     }
 
     public boolean containsCommand(String text) {
-        return commands.containsKey(normalizeCommandName(text));
+        return registry.view().get(text) != null;
     }
 
-    /** Rolls back all command mutations if one plugin registration callback fails. */
+    /** Publish all changes together after the callback succeeds. */
     public void runRegistrationTransaction(Runnable registration) {
-        Map<String, Command> commandSnapshot = new HashMap<>();
-        commandSnapshot.putAll(commands);
-        List<Command> orderedSnapshot = new ArrayList<>(orderedCommands);
-        try {
-            registration.run();
-        } catch (RuntimeException | Error error) {
-            commands.clear();
-            commands.putAll(commandSnapshot);
-            orderedCommands.clear();
-            orderedCommands.addAll(orderedSnapshot);
-            throw error;
-        }
+        registry.transaction(registration);
     }
 
     /**
@@ -217,31 +187,14 @@ public class CommandHandler {
      */
     public <T> Command register(String text, String description, CommandRunner<T> runner) {
         Command cmd = new Command(text, "", description, runner);
-        putCommand(text, cmd);
+        registry.put(text, cmd);
         return cmd;
     }
 
     public <T> Command register(String text, String params, String description, CommandRunner<T> runner) {
         Command cmd = new Command(text, params, description, runner);
-        putCommand(text, cmd);
+        registry.put(text, cmd);
         return cmd;
-    }
-
-    private void putCommand(String text, Command command) {
-        String key = normalizeCommandName(text);
-        Command previous = commands.get(key);
-        if (previous != null) {
-            orderedCommands.remove(previous);
-        }
-        commands.put(key, command);
-        orderedCommands.add(command);
-    }
-
-    private static String normalizeCommandName(String text) {
-        if (text == null || text.isBlank()) {
-            throw new IllegalArgumentException("Command name cannot be blank");
-        }
-        return text.toLowerCase(Locale.ROOT);
     }
 
     public Command register(String text, String description, ConsSeq<String[]> runner) {
@@ -253,10 +206,13 @@ public class CommandHandler {
     }
 
     public Seq<Command> getCommandList() {
-        return orderedCommands;
+        Collection<Command> commands = registry.view().values();
+        Seq<Command> snapshot = new Seq<>(commands.size());
+        snapshot.addAll(commands);
+        return snapshot;
     }
 
-        public enum ResponseType {
+    public enum ResponseType {
         /**
          * 命令状态
          */
