@@ -10,7 +10,6 @@
 package net.rwhps.server.util.console.tab
 
 import net.rwhps.server.game.manage.HeadlessModuleManage
-import net.rwhps.server.struct.list.Seq
 import org.jline.reader.Candidate
 
 /**
@@ -23,21 +22,17 @@ class PlayerPositionCompletion(
     private val onlyAi: Boolean,
     private val onlyPlayer: Boolean
 ) : AbstractTabCompletion {
+    internal fun accepts(isAi: Boolean): Boolean = (!onlyAi || isAi) && (!onlyPlayer || !isAi)
+
     override fun complete(paramsIn: String, candidates: MutableList<Candidate>) {
-        val candidatesList = Seq<String>()
-        val params = paramsIn.replace("\"", "")
-        HeadlessModuleManage.hps.room.playerManage.playerAll.eachAllFind({ it.name.startsWith(params) || params.isEmpty() }) {
-            // 我也不知道, 但就是这样
-            // 如果前面已经有", 那就不要再写\"进去
-            val escape = if (paramsIn.startsWith("\"")) "" else "\""
-            if ((it.isAi || onlyAi) && !onlyPlayer) {
-                candidatesList.add("$escape${it.name}@${it.position}$escape")
-            } else {
-                candidatesList.add("$escape${it.name}$escape")
-            }
-        }
-        candidates += candidatesList.map {
-            Candidate(it)
+        if (!HeadlessModuleManage.initHPS()) return
+        val prefix = paramsIn.replace("\"", "")
+        HeadlessModuleManage.hps.room.playerManage.playerAll.eachAllFind({
+            accepts(it.isAi) && it.name.startsWith(prefix)
+        }) {
+            val target = if (it.isAi) "${it.name}@${it.position}" else it.name
+            val quote = if (paramsIn.startsWith("\"")) "" else "\""
+            candidates += Candidate("$quote$target$quote")
         }
     }
 }
