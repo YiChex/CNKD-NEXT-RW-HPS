@@ -1,6 +1,8 @@
 # CNKD NEXT 配置参考
 
-主配置文件是 `data/ServerConfig.json`。下表按 2.3.2 扁平包的模板列出默认值。旧实例保留用户设定，新增字段的生效取决于实际 JAR。修改前请备份，端口、最大玩家槽位和 Netty worker 等启动期参数需要重启。对于可运行期更新的字段，在没有开局或赛后转换时执行 `reloadconfig`，再用 `config check` 和 `startmode bootcheck` 核对结果。 [发布版本与附件核对](RELEASE-VERSIONS-CN.md)
+主配置文件是 `data/ServerConfig.json`。下表按 2.3.2 扁平包的模板列出默认值。旧实例保留用户设定，新增字段的生效取决于实际 JAR。修改前请备份。 [发布版本与附件核对](RELEASE-VERSIONS-CN.md)
+
+在稳定大厅执行 `reloadconfig`，再用 `config check` 和 `startmode bootcheck` 核对结果。宿主 1.1.25 会列出本次修改中需要重启的键，包括切换纯 Start 与其他模式的 `common.defStartCommand`、`common.port`、`network.webPort`、`network.rconPort`、`gameplay.maxPlayer` 和 `singleRoomLowLatency.nettyWorkerThreadsOverride`。只要命中一项，整批修改都会暂缓，磁盘文件保持原样。希望先应用其他修改时，请把提示列出的键恢复为运行值再重载。
 
 ## 配置优先级
 

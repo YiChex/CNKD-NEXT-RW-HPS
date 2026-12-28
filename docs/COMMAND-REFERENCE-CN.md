@@ -17,7 +17,7 @@
 | `gamestart cancel` | 取消等待中的手动开局 |
 | `stop` | 停止网络服务 |
 | `exit` | 退出服务端进程 |
-| `reloadconfig` | 重新读取配置文件并刷新可热加载设置 |
+| `reloadconfig` | 在稳定大厅刷新配置。1.1.25 遇到需重启的[启动参数变更](CONFIGURATION-REFERENCE-CN.md)时会列出配置键，本次修改全部暂缓 |
 | `setlanguage <语言>` | 修改服务端语言 |
 | `say <文本>` | 向全服广播 |
 | `say <文本> -t <标题>` | 带标题广播 |

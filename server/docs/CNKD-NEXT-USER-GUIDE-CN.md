@@ -98,9 +98,9 @@ startmode bootcheck
 | `singleRoomLowLatency.enabled` | 单房间低延迟链路 | 默认 `true` |
 | `singleRoomLowLatency.headlessFpsOverride` | Headless 帧率 | 默认 `120` |
 
-普通配置可尝试 `reloadconfig`。端口、模组、地图、Netty worker、帧率和启动参数必须完整停止后再次开启。
+在稳定大厅执行 `reloadconfig`。命令先校验主配置、权限和持久访问配置，再将收入倍率、单位上限、初始资金、迷雾和禁核同步到游戏引擎。对局中、回房同步中、文件格式错误或权限与持久访问文件缺失、为空时，保留原运行值。
 
-`reloadconfig` 在稳定大厅执行，先校验主配置、权限和持久访问配置，再应用运行值。任一文件格式错误、权限/访问文件缺失或为空时保留原运行值；对局中或返回同步时拒绝重载。大厅收入倍率、单位上限、初始资金、迷雾和禁核会同步到游戏引擎。修改端口、人数槽位上限或 Netty worker 数量必须重启，此时重载会明确拒绝，避免配置与监听器/玩家表不一致。
+修改模组、地图、帧率或启动参数后请完整重启。1.1.25 检测到启动模式切换、端口、人数槽位上限或 Netty worker 数量变化时，会拒绝整批热重载。具体字段和处理方法见[配置参考](../../docs/CONFIGURATION-REFERENCE-CN.md)。
 
 ### 房主交接与管理员操作
 
