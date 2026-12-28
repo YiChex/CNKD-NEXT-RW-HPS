@@ -54,7 +54,7 @@ try {
     $main = 'Server-Core/src/main/java/net/rwhps/server'
     $test = 'Server-Core/src/test/java/net/rwhps/server'
     $units = @(
-        'dependent/redirections/game/CooperativeSurvivalVerdictTransformer',
+        'dependent/redirections/game/CooperativeSurvivalVerdictTransformer', 'analytics/StatisticsBuffer',
         'game/room/RoomOperation', 'game/room/SurvivalHumanRoster', 'plugin/GetVersion', 'plugin/v2/V2PluginExecution', 'util/game/SystemMessageTextSupport',
         'plugin/v2/PluginResourceScope', 'plugin/v2/PluginCommandDispatcher', 'plugin/v2/PluginTaskRegistration',
         'plugin/beta/UpListSnapshotSupport', 'plugin/beta/UpListResponseSupport', 'plugin/beta/UpListRequestThrottle'
@@ -74,7 +74,7 @@ try {
     $kotlin += @("$main/plugin/internal/headless/support/GameQueueMetrics.kt")
     $kotlin += @("$main/plugin/PluginRuntimeMetrics.kt", "$main/plugin/v2/PluginLogSink.kt")
     $kotlin += @(Get-ChildItem ASM-Framework/src/main/kotlin,ASM-Framework/src/test/kotlin -Filter '*.kt' -Recurse -File | ForEach-Object FullName)
-    $kotlin += @("$main/analytics/StatisticsBuffer.kt", "$main/analytics/StatisticsVerdict.kt", "$test/analytics/StatisticsPolicyTest.kt")
+    $kotlin += @("$main/analytics/StatisticsRecordSize.kt", "$main/analytics/StatisticsVerdict.kt", "$test/analytics/StatisticsPolicyTest.kt")
     & $java '-Dfile.encoding=UTF-8' -cp $compilerCP org.jetbrains.kotlin.cli.jvm.K2JVMCompiler -no-reflect -no-stdlib -jvm-target 11 -classpath $testCP -d $classes @kotlin
     if ($LASTEXITCODE) { throw 'Kotlin policy compilation failed' }
 
