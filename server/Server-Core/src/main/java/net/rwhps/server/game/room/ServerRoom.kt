@@ -392,116 +392,67 @@ class ServerRoom(
         generation: Long,
         failIfEnginePending: Boolean
     ) {
-        var completedTransition: BattleRoomTransitionState? = null
-        var failedTransition: BattleRoomTransitionState? = null
-        var completionError: Throwable? = null
-        var operationEntered = false
-        var transitionMatched = false
-        var transitionTerminal = false
-        var transitionToCommit: BattleRoomTransitionState? = null
+        // The delayed packet commit and the watchdog may race. Claim the transition
+        // before dispatch so a second waiter cannot fail an already running cleanup.
+        val transition = synchronized(this) {
+            battleRoomTransition?.takeIf {
+                it.generation == generation && !it.commitInProgress && !forcedReturn
+            }?.also { it.commitInProgress = true }
+        } ?: return
 
-        val mainThreadOperationSucceeded = gameModule.gameFunction.suspendMainThreadOperations {
-            operationEntered = true
-            synchronized(this) {
-                val transition = battleRoomTransition
-                    ?.takeIf { it.generation == generation }
-                    ?: return@synchronized
-                transitionMatched = true
-                val probeResult = runCatching { transition.completionProbe() }
-                val engineCompleted = probeResult.getOrDefault(false)
-                val returnCommitted = BattleRoomTransitionPolicy.hasAuthoritativeReturnEvidence(
-                    engineReturnComplete = engineCompleted,
-                    returnPacketObserved = transition.returnPacketObserved
-                )
-                if (!returnCommitted) {
-                    val probeError = probeResult.exceptionOrNull()
-                    if (probeError == null && !failIfEnginePending) {
-                        transition.commitScheduled = false
-                        return@synchronized
-                    }
-                    transitionTerminal = true
-                    failedTransition = transition
-                    completionError = probeError
-                        ?: IllegalStateException("engine_battle_room_return_not_completed")
-                    battleRoomTransitionCommitBlocking = false
-                    lobbyPlayerSyncNotBeforeMillis = 0L
-                    battleRoomTransition = null
-                    return@synchronized
-                }
-
-                if (transition.commitInProgress) return@synchronized
-                transition.commitInProgress = true
-                battleRoomTransitionCommitBlocking = true
-                transitionToCommit = transition
+        val operation = RoomOperation<Boolean>()
+        operation.execute(
+            dispatch = { task -> gameModule.gameFunction.suspendMainThreadOperations(task) },
+            work = { commitBattleRoomOnGameThread(transition, failIfEnginePending) }
+        ) { outcome ->
+            if (outcome.getOrNull() == false) return@execute
+            val error = outcome.exceptionOrNull()
+            if (error == null) {
+                beginBattleRoomLobbyRecovery(transition)
+                return@execute
             }
-
-            val claimedTransition = transitionToCommit ?: return@suspendMainThreadOperations
-            val cleanupError = runCatching {
-                StartModeSurvivalSupport.onBattleRoomReturn(this)
-                    cleanData(restoreLobbyTeams = true)
-                Threads.unPause(CallTimeTask.CallTeamTask)
-            }.exceptionOrNull()
-
             synchronized(this) {
-                val active = battleRoomTransition
-                    ?.takeIf { it === claimedTransition && it.generation == generation }
-                    ?: return@synchronized
-                transitionTerminal = true
-                active.commitInProgress = false
-                battleRoomTransitionCommitBlocking = false
-                if (cleanupError != null) {
-                    battleRoomTransition = null
-                    failedTransition = active
-                    completionError = cleanupError
-                    return@synchronized
-                }
-
-                try {
-                    lobbyPlayerSyncNotBeforeMillis =
-                        System.currentTimeMillis() + BattleRoomLobbyRecoveryPolicy.INITIAL_SYNC_DELAY_MILLIS
-                    battleRoomTransition = null
-                    completedTransition = active
-                } catch (error: Throwable) {
-                    battleRoomTransition = null
-                    failedTransition = active
-                    completionError = error
-                }
-            }
-        }
-
-        if (!operationEntered && !mainThreadOperationSucceeded) {
-            synchronized(this) {
-                val transition = battleRoomTransition
-                    ?.takeIf { it.generation == generation }
-                    ?: return@synchronized
-                transitionMatched = true
-                transitionTerminal = true
+                if (battleRoomTransition !== transition || forcedReturn) return@execute
+                closeBattleRoomTransitionTasks()
+                battleRoomTransition = null
                 battleRoomTransitionCommitBlocking = false
                 lobbyPlayerSyncNotBeforeMillis = 0L
-                battleRoomTransition = null
-                failedTransition = transition
-                completionError = IllegalStateException("battle_room_main_thread_operation_failed")
             }
-        } else if (completedTransition != null && !mainThreadOperationSucceeded) {
-            val transition = completedTransition
-            completedTransition = null
-            failedTransition = transition
-            completionError = IllegalStateException("battle_room_game_loop_resume_failed")
-            Log.error("[$roomID] Battle-room room state committed but game-loop resume failed")
-        }
-
-        if (!transitionMatched || !transitionTerminal) return
-        closeBattleRoomTransitionTasks()
-        completedTransition?.let { transition ->
-            beginBattleRoomLobbyRecovery(transition)
-        }
-        failedTransition?.let { transition ->
-            val error = completionError ?: IllegalStateException("battle_room_transition_failed")
             Log.error("[$roomID] Battle-room transition did not complete", error)
             runCatching { transition.onFailed(error) }.onFailure { callbackError ->
                 Log.error("[$roomID] Battle-room failure callback failed", callbackError)
             }
         }
+        if (operation.state == RoomOperation.State.WAIT_EXPIRED) {
+            Log.warn("[$roomID] Battle-room commit $generation still running after dispatch timeout")
+        }
+    }
+
+    private fun commitBattleRoomOnGameThread(
+        transition: BattleRoomTransitionState,
+        failIfEnginePending: Boolean
+    ): Boolean {
+        synchronized(this) {
+            if (battleRoomTransition !== transition || forcedReturn) return false
+            val probe = runCatching { transition.completionProbe() }
+            val committed = BattleRoomTransitionPolicy.hasAuthoritativeReturnEvidence(
+                engineReturnComplete = probe.getOrDefault(false),
+                returnPacketObserved = transition.returnPacketObserved
+            )
+            if (!committed) {
+                probe.exceptionOrNull()?.let { throw it }
+                check(!failIfEnginePending) { "engine_battle_room_return_not_completed" }
+                transition.commitScheduled = false
+                transition.commitInProgress = false
+                return false
+            }
+            battleRoomTransitionCommitBlocking = true
+        }
+
+        StartModeSurvivalSupport.onBattleRoomReturn(this)
+        cleanData(restoreLobbyTeams = true)
+        Threads.unPause(CallTimeTask.CallTeamTask)
+        return true
     }
 
     internal fun cancelBattleRoomTransition(reason: String) {
@@ -521,9 +472,14 @@ class ServerRoom(
 
     private fun beginBattleRoomLobbyRecovery(transition: BattleRoomTransitionState) {
         val recovery = synchronized(this) {
-            if (battleRoomLobbyRecovery != null) {
-                return
-            }
+            // Keep admission closed until recovery has taken over. A cancelled or
+            // superseded transition must never schedule work for the next lobby.
+            if (battleRoomTransition !== transition || forcedReturn || battleRoomLobbyRecovery != null) return
+            closeBattleRoomTransitionTasks()
+            lobbyPlayerSyncNotBeforeMillis =
+                System.currentTimeMillis() + BattleRoomLobbyRecoveryPolicy.INITIAL_SYNC_DELAY_MILLIS
+            battleRoomTransition = null
+            battleRoomTransitionCommitBlocking = false
             BattleRoomLobbyRecoveryState(
                 transitionGeneration = transition.generation,
                 lobbyGeneration = lobbyLifecycleGeneration,
@@ -555,7 +511,10 @@ class ServerRoom(
         }
     }
 
+    @Synchronized
     private fun scheduleBattleRoomLobbyRecovery(generation: Long, delayMillis: Long): Boolean {
+        // Delayed callbacks share a named task. Never replace a newer lobby's timer.
+        if (forcedReturn || battleRoomLobbyRecovery?.transitionGeneration != generation) return false
         return runCatching {
             Threads.closeTimeTask(CallTimeTask.BattleRoomLobbyRecoveryTask)
             Threads.newCountdown(
