@@ -78,6 +78,17 @@ internal class BeanServerConfigFileTest {
     }
 
     @Test
+    fun latencyIntervalsPreserveMillisecondsAndLegacyDefault() {
+        for ((raw, expected) in listOf(
+            null to 1_000, 999 to 1_000, 1_500 to 1_500,
+            10_000 to 1_000, 59_999 to 59_999, 60_001 to 60_000
+        )) {
+            val lobby = BeanServerConfigFile.LobbySection(latencyHeartbeatMillis = raw)
+            assertEquals(expected, BeanServerConfigFile(lobby = lobby).toStartModeConfig().latencyHeartbeatMillis)
+        }
+    }
+
+    @Test
     fun startModeDefaultsKeepLobbySyncSeparateFromLatencyHeartbeat() {
         val startMode = BeanServerConfigFile().toStartModeConfig()
 

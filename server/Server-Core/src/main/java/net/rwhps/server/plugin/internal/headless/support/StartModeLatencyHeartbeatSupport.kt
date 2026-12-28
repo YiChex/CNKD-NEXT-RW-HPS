@@ -9,6 +9,7 @@ package net.rwhps.server.plugin.internal.headless.support
 
 import net.rwhps.server.core.thread.CallTimeTask
 import net.rwhps.server.core.thread.Threads
+import net.rwhps.server.data.bean.BeanServerConfigFile
 import net.rwhps.server.data.global.Data
 import net.rwhps.server.dependent.redirections.game.clas.GameLoopOperationDrain
 import net.rwhps.server.game.manage.HeadlessModuleManage
@@ -27,9 +28,7 @@ import kotlin.math.abs
  * the full game-save SYNC path while the room is a lobby.
  */
 internal object StartModeLatencyHeartbeatSupport {
-    private const val DEFAULT_INTERVAL_MILLIS = 1_000
-    private const val LEGACY_DEFAULT_INTERVAL_MILLIS = 10_000
-    private const val TASK_START_DELAY_SECONDS = 1
+    private const val TASK_START_DELAY_MILLIS = 1_000
     private const val MAX_DISPLAY_PING_MILLIS = 9_999
     private const val DISPLAY_RISE_LIMIT_MILLIS = 120
     private const val DISPLAY_DROP_LIMIT_MILLIS = 180
@@ -38,6 +37,7 @@ internal object StartModeLatencyHeartbeatSupport {
     private const val DISPLAY_HIGH_RAW_MILLIS = 250
     private const val DISPLAY_JITTER_MILLIS = 180
 
+    private val cycle = HeartbeatCycle()
     private val sentHeartbeats = AtomicLong(0)
     private val failedHeartbeats = AtomicLong(0)
     private val latencyListRefreshes = AtomicLong(0)
@@ -48,43 +48,41 @@ internal object StartModeLatencyHeartbeatSupport {
     private val latencyListRefreshDurationSamples = AtomicLong(0)
     private val latencyListRefreshDurationMaxNanos = AtomicLong(0)
     private val latencyListRefreshDurationLastNanos = AtomicLong(0)
-    private val latencyRefreshLock = Any()
     private val playerLatencyStates = ConcurrentHashMap<String, PlayerLatencyState>()
 
     fun onPlayerJoin(player: PlayerHess) {
-        sendHeartbeat(player)
         ensureStarted()
+        sendHeartbeat(player)
     }
 
-    @Synchronized fun ensureStarted() {
-        if (Threads.containsTimeTask(CallTimeTask.LatencyHeartbeatTask)) {
-            return
-        }
-
-        val intervalSeconds = (latencyHeartbeatMillis() / 1000L).coerceAtLeast(1L).toInt()
-        Threads.newTimedTask(
-            CallTimeTask.LatencyHeartbeatTask,
-            TASK_START_DELAY_SECONDS,
-            intervalSeconds,
-            TimeUnit.SECONDS
-        ) {
-            tick()
+    fun ensureStarted() = cycle.onJoin {
+        if (!Threads.containsTimeTask(CallTimeTask.LatencyHeartbeatTask)) {
+            Threads.newTimedTask(
+                CallTimeTask.LatencyHeartbeatTask,
+                TASK_START_DELAY_MILLIS,
+                latencyHeartbeatMillis().toInt(),
+                TimeUnit.MILLISECONDS
+            ) {
+                cycle.tick(::tick)
+            }
         }
     }
 
-    fun latencyHeartbeatMillis(): Long {
-        val configuredMillis = Data.startModeConfigOrNull()?.latencyHeartbeatMillis ?: DEFAULT_INTERVAL_MILLIS
-        return if (configuredMillis == LEGACY_DEFAULT_INTERVAL_MILLIS) {
-            DEFAULT_INTERVAL_MILLIS
-        } else {
-            configuredMillis.coerceIn(1_000, 60_000)
-        }.toLong()
+    fun latencyHeartbeatMillis(): Long =
+        BeanServerConfigFile.normalizeLatencyHeartbeatMillis(Data.startModeConfigOrNull()?.latencyHeartbeatMillis).toLong()
+
+    fun onIntervalChanged() {
+        // Use the same lock as join/stop. Never create a timer for an empty room.
+        synchronized(cycle) {
+            Threads.rescheduleIntervalIfPresent(CallTimeTask.LatencyHeartbeatTask, latencyHeartbeatMillis())
+        }
     }
 
     fun buildDiagnostics(): List<String> {
         val assessment = currentDisplayAssessment()
         return listOf(
             "latency.heartbeatMillis=${latencyHeartbeatMillis()}",
+            "latency.overlappingTicksSkipped=${cycle.skipped}",
             "latency.heartbeatsSent=${sentHeartbeats.get()}",
             "latency.heartbeatsFailed=${failedHeartbeats.get()}",
             "latency.teamListRefreshes=${latencyListRefreshes.get()}",
@@ -171,7 +169,7 @@ internal object StartModeLatencyHeartbeatSupport {
         return buildDisplayAssessment()
     }
 
-    private fun tick() {
+    private fun tick(snapshot: Long) {
         // P0-STALL: this task runs on Quartz, i.e. independently of the game loop, which makes it
         // the only place that can notice the game loop being dead. A dead loop produces no ticks
         // and no log line of its own, and on the live instance (b013) it left the server accepting
@@ -181,20 +179,27 @@ internal object StartModeLatencyHeartbeatSupport {
         GameLoopOperationDrain.reportDeadLoopIfConfirmed()
 
         if (!HeadlessModuleManage.initHPS()) {
-            Threads.closeTimeTask(CallTimeTask.LatencyHeartbeatTask)
+            cycle.ifCurrent(snapshot) { Threads.closeTimeTask(CallTimeTask.LatencyHeartbeatTask) }
             return
         }
 
         val module = HeadlessModuleManage.hps
-        val players = module.room.playerManage.playerGroup
-            .filter { !it.isAi && it.con != null }
+        // Seq.eachAll shares the collection's lock with add/remove. Send only after
+        // releasing that lock so a slow client cannot block joins and disconnects.
+        val players = ArrayList<PlayerHess>()
+        module.room.playerManage.playerGroup.eachAll { player ->
+            if (!player.isAi && player.con != null) players.add(player)
+        }
         if (players.isEmpty()) {
-            playerLatencyStates.clear()
-            Threads.closeTimeTask(CallTimeTask.LatencyHeartbeatTask)
+            cycle.ifCurrent(snapshot) {
+                playerLatencyStates.clear()
+                Threads.closeTimeTask(CallTimeTask.LatencyHeartbeatTask)
+            }
             return
         }
 
-        pruneMissingPlayerStates(players)
+        val activeKeys = players.mapTo(HashSet(), ::playerStateKey)
+        cycle.ifCurrent(snapshot) { playerLatencyStates.keys.removeIf { it !in activeKeys } }
         players.forEach(::sendHeartbeat)
         if (!module.room.isStartGame) {
             refreshLatencyDisplay()
@@ -215,46 +220,44 @@ internal object StartModeLatencyHeartbeatSupport {
     private fun refreshLatencyDisplay() {
         val startedAtNanos = System.nanoTime()
         try {
-            synchronized(latencyRefreshLock) {
-                if (!HeadlessModuleManage.initHPS()) {
-                    deferredLatencyListRefreshes.incrementAndGet()
-                    lastLatencyListRefreshResult.set("deferred_module_unavailable")
-                    return
-                }
-
-                val module = HeadlessModuleManage.hps
-                if (module.room.isStartGame) {
-                    deferredLatencyListRefreshes.incrementAndGet()
-                    lastLatencyListRefreshResult.set("deferred_game_in_progress")
-                    return
-                }
-                if (module.room.isLobbyPlayerSyncBlocked()) {
-                    deferredLatencyListRefreshes.incrementAndGet()
-                    lastLatencyListRefreshResult.set("deferred_battle_room_transition")
-                    return
-                }
-                if (StartModeAutoStartSupport.isStartOperationInProgress()) {
-                    deferredLatencyListRefreshes.incrementAndGet()
-                    lastLatencyListRefreshResult.set("deferred_start_confirmation")
-                    return
-                }
-
-                // This emits only native lobby state (TEAM_LIST/SERVER_INFO).
-                // Full game SYNC packets are invalid after a battle-room return.
-                val gameLinkFunction = module.gameLinkFunction
-                val result = gameLinkFunction.syncLobbyPlayers()
-                val error = result.error ?: if (!result.success) {
-                    IllegalStateException("lobby_player_sync_failed")
-                } else null
-                if (error == null) {
-                    latencyListRefreshes.incrementAndGet()
-                    lastLatencyListRefreshResult.set("ok")
-                    return
-                }
-
-                failedLatencyListRefreshes.incrementAndGet()
-                lastLatencyListRefreshResult.set(refreshFailureCode(error))
+            if (!HeadlessModuleManage.initHPS()) {
+                deferredLatencyListRefreshes.incrementAndGet()
+                lastLatencyListRefreshResult.set("deferred_module_unavailable")
+                return
             }
+
+            val module = HeadlessModuleManage.hps
+            if (module.room.isStartGame) {
+                deferredLatencyListRefreshes.incrementAndGet()
+                lastLatencyListRefreshResult.set("deferred_game_in_progress")
+                return
+            }
+            if (module.room.isLobbyPlayerSyncBlocked()) {
+                deferredLatencyListRefreshes.incrementAndGet()
+                lastLatencyListRefreshResult.set("deferred_battle_room_transition")
+                return
+            }
+            if (StartModeAutoStartSupport.isStartOperationInProgress()) {
+                deferredLatencyListRefreshes.incrementAndGet()
+                lastLatencyListRefreshResult.set("deferred_start_confirmation")
+                return
+            }
+
+            // This emits only native lobby state (TEAM_LIST/SERVER_INFO).
+            // Full game SYNC packets are invalid after a battle-room return.
+            val gameLinkFunction = module.gameLinkFunction
+            val result = gameLinkFunction.syncLobbyPlayers()
+            val error = result.error ?: if (!result.success) {
+                IllegalStateException("lobby_player_sync_failed")
+            } else null
+            if (error == null) {
+                latencyListRefreshes.incrementAndGet()
+                lastLatencyListRefreshResult.set("ok")
+                return
+            }
+
+            failedLatencyListRefreshes.incrementAndGet()
+            lastLatencyListRefreshResult.set(refreshFailureCode(error))
         } finally {
             recordRefreshDuration(System.nanoTime() - startedAtNanos)
         }
@@ -329,40 +332,28 @@ internal object StartModeLatencyHeartbeatSupport {
         }
     }
 
-    private fun pruneMissingPlayerStates(players: List<PlayerHess>) {
-        val activeKeys = players.map(::playerStateKey).toHashSet()
-        playerLatencyStates.keys.forEach { key ->
-            if (key !in activeKeys) {
-                playerLatencyStates.remove(key)
-            }
-        }
-    }
-
     private fun buildDisplayAssessment(now: Long = System.currentTimeMillis()): LatencyDisplayAssessment {
-        val snapshots = playerLatencyStates.values.map { state ->
-            synchronized(state) {
-                PlayerLatencySnapshot(
-                    samples = state.samples,
-                    rawLastPingMillis = state.rawLastPingMillis,
-                    displayPingMillis = state.displayPingMillis,
-                    jitterMillis = state.jitterMillis,
-                    lastSampleAtMillis = state.lastSampleAtMillis
-                )
+        val staleAfterMillis = staleSampleMillis()
+        var count = 0
+        var stalePlayers = 0
+        var displayTotalMillis = 0L
+        var rawLastMaxMillis = 0
+        var jitterMaxMillis = 0
+        for (sample in playerLatencyStates.values) {
+            synchronized(sample) {
+                if (sample.samples > 0L && sample.lastSampleAtMillis > 0L) {
+                    count++
+                    if (now - sample.lastSampleAtMillis > staleAfterMillis) stalePlayers++
+                    displayTotalMillis += sample.displayPingMillis
+                    rawLastMaxMillis = maxOf(rawLastMaxMillis, sample.rawLastPingMillis)
+                    jitterMaxMillis = maxOf(jitterMaxMillis, sample.jitterMillis)
+                }
             }
         }
-        val sampled = snapshots.filter { it.samples > 0L && it.lastSampleAtMillis > 0L }
-        val staleAfterMillis = staleSampleMillis()
-        val stalePlayers = sampled.count { now - it.lastSampleAtMillis > staleAfterMillis }
-        val displayAvgMillis = if (sampled.isEmpty()) {
-            0L
-        } else {
-            sampled.sumOf { it.displayPingMillis.toLong() } / sampled.size
-        }
-        val rawLastMaxMillis = sampled.maxOfOrNull { it.rawLastPingMillis } ?: 0
-        val jitterMaxMillis = sampled.maxOfOrNull { it.jitterMillis } ?: 0
+        val displayAvgMillis = if (count == 0) 0L else displayTotalMillis / count
         val state = when {
-            sampled.isEmpty() -> "unknown"
-            stalePlayers == sampled.size -> "stale"
+            count == 0 -> "unknown"
+            stalePlayers == count -> "stale"
             displayAvgMillis >= DISPLAY_HIGH_AVG_MILLIS || rawLastMaxMillis >= DISPLAY_HIGH_RAW_MILLIS -> "high"
             jitterMaxMillis >= DISPLAY_JITTER_MILLIS || stalePlayers > 0 -> "jitter"
             else -> "stable"
@@ -376,7 +367,7 @@ internal object StartModeLatencyHeartbeatSupport {
         }
 
         return LatencyDisplayAssessment(
-            sampledPlayers = sampled.size,
+            sampledPlayers = count,
             stalePlayers = stalePlayers,
             staleAfterMillis = staleAfterMillis,
             displayAvgMillis = displayAvgMillis,
@@ -398,18 +389,10 @@ internal object StartModeLatencyHeartbeatSupport {
     private class PlayerLatencyState {
         var samples: Long = 0L
         var rawLastPingMillis: Int = 0
-        var displayPingMillis: Int = 0
+        @Volatile var displayPingMillis: Int = 0
         var jitterMillis: Int = 0
         var lastSampleAtMillis: Long = 0L
     }
-
-    private data class PlayerLatencySnapshot(
-        val samples: Long,
-        val rawLastPingMillis: Int,
-        val displayPingMillis: Int,
-        val jitterMillis: Int,
-        val lastSampleAtMillis: Long
-    )
 
     data class LatencyDisplayAssessment(
         val sampledPlayers: Int,

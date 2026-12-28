@@ -41,6 +41,7 @@ import net.rwhps.server.plugin.center.PluginCenter
 import net.rwhps.server.plugin.internal.headless.support.StartModeGameOptionSupport
 import net.rwhps.server.plugin.internal.headless.support.StartModeAdvertisingRedirectSupport
 import net.rwhps.server.plugin.internal.headless.support.StartModeAutoStartSupport
+import net.rwhps.server.plugin.internal.headless.support.StartModeLatencyHeartbeatSupport
 import net.rwhps.server.plugin.internal.headless.support.StartModeLobbySupport
 import net.rwhps.server.plugin.internal.headless.support.StartModeMapLockSupport
 import net.rwhps.server.plugin.internal.headless.support.StartModePersistentAccessSupport
@@ -477,6 +478,7 @@ class CoreCommands(handler: CommandHandler) {
             log("Config reload rejected: cannot snapshot engine settings. No runtime references changed.")
             return
         }
+        val heartbeatChanged = previousStart.latencyHeartbeatMillis != candidate.start.latencyHeartbeatMillis
         Data.config = candidate.core
         Data.configServer = candidate.server
         Data.configStartMode = candidate.start
@@ -489,11 +491,20 @@ class CoreCommands(handler: CommandHandler) {
         Data.configRelayLicense = candidate.license
         try {
             check(StartModeGameOptionSupport.applyConfiguredLobbyDefaultsToCurrentHeadless()) { "lobby_game_thread_apply_failed" }
+            if (heartbeatChanged) StartModeLatencyHeartbeatSupport.onIntervalChanged()
         } catch (error: Exception) {
             Data.config = previousCore; Data.configServer = previousServer; Data.configStartMode = previousStart
             Data.configRoomPermission = previousPermission; Data.configPersistentAccess = previousAccess
             Data.configRelay = previousRelay; Data.configRelayApi = previousApi; Data.configRelayRoomCode = previousCode
             Data.configRelayTextAudit = previousText; Data.configRelayLicense = previousLicense
+            if (heartbeatChanged) {
+                // A join may have created the timer while the candidate was visible.
+                try {
+                    StartModeLatencyHeartbeatSupport.onIntervalChanged()
+                } catch (rollback: Exception) {
+                    Log.error("Failed to restore the heartbeat interval after config rollback", rollback)
+                }
+            }
             StartModeGameOptionSupport.restoreLobbyOptionState(previousOptions)
             val restored = runCatching { StartModeGameOptionSupport.restoreEngineLobbyOptions(previousEngine) }.getOrDefault(false)
             log("Config reload failed; runtime references rolled back. Engine rollback=${restored}: ${error.message}")

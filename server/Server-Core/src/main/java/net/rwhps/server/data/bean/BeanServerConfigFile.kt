@@ -433,7 +433,7 @@ data class BeanServerConfigFile(
             }
         }
 
-        private fun normalizeLatencyHeartbeatMillis(rawValue: Int?): Int {
+        internal fun normalizeLatencyHeartbeatMillis(rawValue: Int?): Int {
             val value = rawValue ?: 1_000
             return if (value == 10_000) {
                 // 10s was the previous default; keep direct JAR replacement on the new 1s behavior.

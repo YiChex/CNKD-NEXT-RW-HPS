@@ -63,7 +63,8 @@ try {
         'BattleRoomLobbyRecoveryPolicy', 'BattleRoomTransitionPolicy', 'GameOverSettlePolicy',
         'GameSyncSafetyPolicy', 'LatencySampleWindow', 'MapPingMessageWhitelist',
         'OriginalSurrenderPacketProbe', 'StartModeHostAuthorityPolicy', 'StartModeNoNukesPriorityPolicy',
-        'StartModePersistentAuthorityPolicy', 'TeamSurrenderVotePolicy', 'SurvivalBuildingCounts', 'EngineQueueDrain'
+        'StartModePersistentAuthorityPolicy', 'TeamSurrenderVotePolicy', 'SurvivalBuildingCounts', 'EngineQueueDrain',
+        'HeartbeatCycle'
     )
     $units += @($policies | ForEach-Object { "plugin/internal/headless/support/$_" })
     $kotlin = foreach ($unit in $units) {

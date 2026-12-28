@@ -220,6 +220,9 @@ object Threads {
         )
     }
 
+    internal fun rescheduleIntervalIfPresent(task: CallTimeTask, intervalMillis: Long): Boolean =
+        service.rescheduleIntervalIfPresent(task.name, task.group, intervalMillis)
+
     /**
      * Check if there is a task
      * @param taskFlag NameID

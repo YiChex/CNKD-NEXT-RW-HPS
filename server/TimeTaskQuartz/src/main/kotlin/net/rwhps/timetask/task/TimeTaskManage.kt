@@ -110,6 +110,24 @@ class TimeTaskManage {
         scheduler.scheduleJob(jobDetail, trigger)
     }
 
+    /** Replace a running interval in place, preserving the callback stored on its trigger. */
+    fun rescheduleIntervalIfPresent(name: String, group: String, intervalMillis: Long): Boolean {
+        require(intervalMillis > 0)
+        val key = TriggerKey(name, group)
+        val current = scheduler.getTrigger(key) as? SimpleTrigger ?: return false
+        require(current.repeatCount == SimpleTrigger.REPEAT_INDEFINITELY)
+        if (current.repeatInterval == intervalMillis) return true
+        val replacement = TriggerBuilder.newTrigger()
+            .withIdentity(key)
+            .forJob(current.jobKey)
+            .usingJobData(current.jobDataMap)
+            .withDescription(current.description)
+            .withSchedule(SimpleScheduleBuilder.simpleSchedule().withIntervalInMilliseconds(intervalMillis).repeatForever())
+            .startAt(Date(System.currentTimeMillis() + intervalMillis))
+            .build()
+        return scheduler.rescheduleJob(key, replacement) != null
+    }
+
     /**
      * 查找是否有对应的任务
      *
