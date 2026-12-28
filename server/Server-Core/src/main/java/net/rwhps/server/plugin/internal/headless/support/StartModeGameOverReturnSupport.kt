@@ -199,14 +199,14 @@ internal object StartModeGameOverReturnSupport {
         runCatching {
             Threads.newCountdown(CallTimeTask.GameOverTask, settleSeconds, TimeUnit.SECONDS) {
                 if (!isActiveSettle(settleGenerationId)) return@newCountdown
-                room.gr()
+                room.resetIfCurrent { isActiveSettle(settleGenerationId) }
                 Log.clog("[${room.roomID}] Forced server reset requested after settle timer")
             }
         }.onFailure { error ->
             settleTimerScheduleFailureCount.incrementAndGet()
             Log.error("[${room.roomID}] Failed to schedule game-over settle timer; forcing immediate reset", error)
             if (isActiveSettle(settleGenerationId)) {
-                room.gr()
+                room.resetIfCurrent { isActiveSettle(settleGenerationId) }
             }
         }
     }
@@ -223,8 +223,9 @@ internal object StartModeGameOverReturnSupport {
      * recovery or battle-room commit still owns the lifecycle.
      */
     fun recoverStaleLifecycleIfNeeded(room: ServerRoom, reason: String): Boolean {
+        val observedGeneration = lifecycleGeneration.get()
         val state = currentState
-        if (room.isBattleRoomTransitionCommitBlocking()) {
+        if (room.isBattleRoomTransitionCommitBlocking() || room.isGameOverResetInProgress()) {
             return true
         }
         if (state == GameState.PLAYING && !room.isStartGame && !room.isGameOverResetInProgress()) {
@@ -273,7 +274,7 @@ internal object StartModeGameOverReturnSupport {
                             ", resetRetryExhausted=$exhaustedRelease",
                     minIntervalMillis = 60_000L
                 )
-                room.gr()
+                room.resetIfCurrent { isActiveSettle(observedGeneration) }
                 return true
             }
         }
@@ -363,7 +364,7 @@ internal object StartModeGameOverReturnSupport {
                     return@newCountdown
                 }
                 runCatching { room.call.sendSystemMessageLocal("gameOver.resetRetry") }
-                room.gr()
+                room.resetIfCurrent { isActiveSettle(resetGenerationId) }
             }
         }.onFailure { scheduleError ->
             synchronized(lifecycleLock) {
@@ -523,7 +524,7 @@ internal object StartModeGameOverReturnSupport {
             Log.warn("[${room.roomID}] Failed to send battle-room fallback reset message", messageError)
         }
         if (!isActiveSettle(generation)) return
-        room.gr()
+        room.resetIfCurrent { isActiveSettle(generation) }
     }
 
     private fun markBattleRoomFallbackReset(generation: Long): Boolean {

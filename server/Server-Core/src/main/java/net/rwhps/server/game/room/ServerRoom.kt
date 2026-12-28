@@ -85,8 +85,14 @@ class ServerRoom(
 
     // FLAG
     var flagData = ServerCacheFlag()
-    @Volatile private var forcedReturn = false
-    @Volatile private var forcedReturnSinceMillis = 0L
+    private class ResetAttempt(val generation: Long) {
+        val startedNanos = System.nanoTime()
+        val operation = RoomOperation<Unit>()
+    }
+
+    private var resetGeneration = 0L
+    @Volatile private var activeReset: ResetAttempt? = null
+    private val forcedReturn: Boolean get() = activeReset != null
     private var battleRoomTransitionGeneration = 0L
     private var lobbyLifecycleGeneration = 0L
     private var battleRoomTransition: BattleRoomTransitionState? = null
@@ -149,8 +155,6 @@ class ServerRoom(
                 if (preGameLobbyTeams.isEmpty()) {
                     capturePreGameLobbyState()
                 }
-                forcedReturn = false
-                forcedReturnSinceMillis = 0L
                 closeBattleRoomTransitionTasks()
                 flagData = ServerCacheFlag()
                 closeTimeTask(CallTimeTask.GameOverTask)
@@ -354,6 +358,8 @@ class ServerRoom(
         val recovery = battleRoomLobbyRecovery
         val now = System.currentTimeMillis()
         listOf(
+            "gameOver.resetGeneration=$resetGeneration",
+            "gameOver.resetOperation=${activeReset?.operation?.state ?: "IDLE"}",
             "battleRoom.recovery.state=${recovery?.phase?.diagnosticValue ?: lastBattleRoomLobbyRecoveryState}",
             "battleRoom.recovery.transitionGeneration=${recovery?.transitionGeneration ?: -1}",
             "battleRoom.recovery.lobbyGeneration=${recovery?.lobbyGeneration ?: lobbyLifecycleGeneration}",
@@ -823,19 +829,24 @@ class ServerRoom(
             }
     }
 
-    internal fun isGameOverResetInProgress(): Boolean {
-        return forcedReturn
-    }
+    internal fun isGameOverResetInProgress(): Boolean = forcedReturn
 
     internal fun gameOverResetAgeMillis(): Long {
-        if (!forcedReturn || forcedReturnSinceMillis <= 0L) {
-            return -1L
-        }
-        return (System.currentTimeMillis() - forcedReturnSinceMillis).coerceAtLeast(0L)
+        val reset = activeReset ?: return -1L
+        return ((System.nanoTime() - reset.startedNanos) / 1_000_000L).coerceAtLeast(0L)
     }
 
-    internal fun gr() {
-        if (!beginGameOverReset()) {
+    internal fun gr() = resetIfCurrent { true }
+
+    /** Check the timer's generation and claim this reset under the same room lock as game start. */
+    internal fun resetIfCurrent(isCurrent: () -> Boolean) {
+        val reset = synchronized(this) {
+            if (!isCurrent()) return
+            if (activeReset == null) {
+                ResetAttempt(++resetGeneration).also { activeReset = it }
+            } else null
+        }
+        if (reset == null) {
             StartModeConsoleOutputSupport.printThrottled(
                 StartModeConsoleOutputSupport.Category.LIFECYCLE_RECOVERY,
                 "gameover_reset_already_in_progress",
@@ -845,76 +856,48 @@ class ServerRoom(
             return
         }
 
-        var resetAttempted = false
-        var resetSucceeded = false
-        var resetError: Throwable? = null
-        try {
-            cancelBattleRoomLobbyRecovery("server_room_gr")
-            cancelBattleRoomTransition("server_room_gr")
-            val mainThreadOperationSucceeded = gameModule.gameFunction.suspendMainThreadOperations {
-                resetAttempted = true
-                try {
-                    cleanData(resetForcedReturn = false)
-                    closeTimeTask(CallTimeTask.CallTeamTask)
-
-                    Log.clog("[$roomID] Gameover")
-
-                    val rebootSucceeded = gameModule.gameLinkNet.reBootServer {
-                        playerManage.cleanPlayerAllData()
-                        check(playerManage.verifyResetPlayerCleanupComplete("server_room_gr_reboot_cleanup")) {
-                            "reset_player_cleanup_incomplete"
-                        }
-                    }
-                    check(rebootSucceeded) { "headless_server_reboot_failed" }
-                    check(playerManage.verifyResetPlayerCleanupComplete("server_room_gr_finally_cleanup")) {
-                        "reset_player_final_cleanup_incomplete"
-                    }
-                    resetSucceeded = true
-                } catch (error: Throwable) {
-                    resetError = error
+        reset.operation.execute(
+            dispatch = { task ->
+                cancelBattleRoomLobbyRecovery("server_room_gr")
+                cancelBattleRoomTransition("server_room_gr")
+                gameModule.gameFunction.suspendMainThreadOperations(task)
+            },
+            work = ::rebootRoom
+        ) { result ->
+            try {
+                val error = result.exceptionOrNull()
+                if (error == null) {
+                    StartModeGameOverReturnSupport.onRoomResetComplete("server_room_gr")
+                } else {
+                    val reason = if (reset.operation.state == RoomOperation.State.CANCELLED)
+                        "server_room_gr_main_thread_guard" else "server_room_gr"
+                    StartModeGameOverReturnSupport.onRoomResetFailed(this, reason, error)
+                }
+            } finally {
+                synchronized(this) {
+                    if (activeReset === reset) activeReset = null
                 }
             }
-
-            if (!resetAttempted) {
-                if (!mainThreadOperationSucceeded) {
-                    StartModeGameOverReturnSupport.onRoomResetFailed(
-                        this,
-                        "server_room_gr_main_thread_guard",
-                        IllegalStateException("main_thread_operation_failed_before_reset")
-                    )
-                }
-                return
-            }
-
-            if (resetSucceeded && mainThreadOperationSucceeded) {
-                StartModeGameOverReturnSupport.onRoomResetComplete("server_room_gr")
-                return
-            }
-
-            StartModeGameOverReturnSupport.onRoomResetFailed(
-                this,
-                "server_room_gr",
-                resetError ?: IllegalStateException("main_thread_operation_or_reboot_failed")
-            )
-        } finally {
-            finishGameOverReset()
+        }
+        if (reset.operation.state == RoomOperation.State.WAIT_EXPIRED) {
+            Log.warn("[$roomID] Reset ${reset.generation} still running after dispatch timeout. Waiting for completion.")
         }
     }
 
-    @Synchronized
-    private fun beginGameOverReset(): Boolean {
-        if (forcedReturn) {
-            return false
+    private fun rebootRoom() {
+        cleanData()
+        closeTimeTask(CallTimeTask.CallTeamTask)
+        Log.clog("[$roomID] Gameover")
+        val rebootSucceeded = gameModule.gameLinkNet.reBootServer {
+            playerManage.cleanPlayerAllData()
+            check(playerManage.verifyResetPlayerCleanupComplete("server_room_gr_reboot_cleanup")) {
+                "reset_player_cleanup_incomplete"
+            }
         }
-        forcedReturn = true
-        forcedReturnSinceMillis = System.currentTimeMillis()
-        return true
-    }
-
-    @Synchronized
-    private fun finishGameOverReset() {
-        forcedReturn = false
-        forcedReturnSinceMillis = 0L
+        check(rebootSucceeded) { "headless_server_reboot_failed" }
+        check(playerManage.verifyResetPlayerCleanupComplete("server_room_gr_finally_cleanup")) {
+            "reset_player_final_cleanup_incomplete"
+        }
     }
 
     private fun cleanThread() {
@@ -926,7 +909,6 @@ class ServerRoom(
     }
 
     private fun cleanData(
-        resetForcedReturn: Boolean = true,
         restoreLobbyTeams: Boolean = false
     ) {
         net.rwhps.server.analytics.StatisticsBridge.finish(gameModule, "ROOM_RESET")
@@ -957,11 +939,6 @@ class ServerRoom(
 
         startTime = 0
         endTime = 0
-
-        if (resetForcedReturn) {
-            forcedReturn = false
-            forcedReturnSinceMillis = 0L
-        }
 
         // Keep engine-owned lobby defaults deterministic, but do not make the
         // game loop wait for replay I/O or third-party event listeners.
