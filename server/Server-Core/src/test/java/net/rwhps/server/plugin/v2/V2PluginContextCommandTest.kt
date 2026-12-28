@@ -167,6 +167,24 @@ class V2PluginContextCommandTest {
         scope.close()
     }
 
+    @Test
+    fun `completed zero delay scheduler jobs detach from a live plugin`() {
+        val scope = PluginResourceScope("example.test")
+        try {
+            val scheduler = context(scope, setOf(V2PluginCapabilities.SCHEDULER)).scheduler()
+            val baseline = scope.resourceCount()
+            val done = java.util.concurrent.CountDownLatch(100)
+            val handles = List(100) { scheduler.schedule("example", 0L) { done.countDown() } }
+            assertTrue(done.await(10, java.util.concurrent.TimeUnit.SECONDS))
+            val deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(5)
+            while (scope.resourceCount() != baseline && System.nanoTime() < deadline) Thread.sleep(5)
+            assertEquals(baseline, scope.resourceCount())
+            assertTrue(handles.none { it.isActive })
+        } finally {
+            scope.close()
+        }
+    }
+
     private fun context(scope: PluginResourceScope, capabilities: Set<String>): V2PluginContext {
         return V2PluginContext(
             descriptor(capabilities),

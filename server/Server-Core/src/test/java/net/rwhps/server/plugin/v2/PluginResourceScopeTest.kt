@@ -71,4 +71,39 @@ class PluginResourceScopeTest {
 
         assertEquals(listOf("test.failure:Resource cleanup #0 failed:close failed"), messages)
     }
+
+    @Test fun `early release unlinks the handle even on failure and leaves remaining order intact`() {
+        val scope = PluginResourceScope("test.unlink")
+        val calls = mutableListOf<String>()
+        scope.manage { calls.add("one") }
+        repeat(10_000) { scope.registration { }.close() }
+        val failing = scope.registration { error("cleanup") }
+        assertThrows(IllegalStateException::class.java) { failing.close() }
+        assertFalse(failing.isActive)
+        assertEquals(1, scope.resourceCount())
+        scope.manage { calls.add("two") }
+        scope.close()
+        assertEquals(listOf("two", "one"), calls)
+        assertEquals(0, scope.resourceCount())
+    }
+
+    @Test fun `late cleanup is outside the scope monitor and logger failure cannot stop other cleanup`() {
+        val sink = object : PluginLogSink by DiscardingPluginLogSink {
+            override fun error(pluginId: String, message: String, error: Throwable?, metrics: PluginRuntimeMetrics?) {
+                error("sink unavailable")
+            }
+        }
+        val scope = PluginResourceScope("test.stop", sink)
+        var released = 0
+        scope.manage { released++ }
+        scope.manage { error("resource failure") }
+        scope.stopAccepting()
+        var held = true
+        assertThrows(IllegalStateException::class.java) {
+            scope.registration { held = Thread.holdsLock(scope) }
+        }
+        scope.close()
+        assertFalse(held)
+        assertEquals(1, released)
+    }
 }

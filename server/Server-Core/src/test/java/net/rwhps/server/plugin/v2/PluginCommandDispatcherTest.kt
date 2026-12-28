@@ -24,4 +24,24 @@ class PluginCommandDispatcherTest {
         } finally { release.countDown(); dispatcher.close() }
         assertNull(dispatcher.submit {})
     }
+
+    @Test fun `cancel releases a slot and shutdown resolves all outstanding waiters`() {
+        val dispatcher = PluginCommandDispatcher("close-test")
+        val started = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        try {
+            dispatcher.submit { started.countDown(); release.await() }
+            assertTrue(started.await(3, TimeUnit.SECONDS))
+            val pending = List(32) { checkNotNull(dispatcher.submit { error("not expected") }) }
+            assertTrue(pending.first().cancel(false))
+            val replacement = checkNotNull(dispatcher.submit { error("not expected") })
+            dispatcher.close()
+            assertTrue(pending.all { it.isCancelled })
+            assertTrue(replacement.isCancelled)
+            assertNull(dispatcher.submit {})
+        } finally {
+            release.countDown()
+            dispatcher.close()
+        }
+    }
 }

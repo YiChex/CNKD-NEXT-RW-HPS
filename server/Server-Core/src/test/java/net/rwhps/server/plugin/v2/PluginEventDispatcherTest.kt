@@ -50,20 +50,26 @@ class PluginEventDispatcherTest {
         val fast = PluginEventDispatcher("fast.plugin", PluginRuntimeMetrics(), queueCapacity = 2)
         val slowStarted = CountDownLatch(1)
         val releaseSlow = CountDownLatch(1)
+        val slowCompleted = CountDownLatch(1)
         val fastCompleted = CountDownLatch(1)
 
         try {
             assertTrue(slow.dispatch {
                 slowStarted.countDown()
                 releaseSlow.await(5, TimeUnit.SECONDS)
+                slowCompleted.countDown()
             })
             assertTrue(slowStarted.await(2, TimeUnit.SECONDS))
             assertTrue(fast.dispatch { fastCompleted.countDown() })
             assertTrue(fastCompleted.await(2, TimeUnit.SECONDS))
         } finally {
             releaseSlow.countDown()
-            slow.close()
-            fast.close()
+            try {
+                assertTrue(slowCompleted.await(3, TimeUnit.SECONDS))
+            } finally {
+                slow.close()
+                fast.close()
+            }
         }
     }
 

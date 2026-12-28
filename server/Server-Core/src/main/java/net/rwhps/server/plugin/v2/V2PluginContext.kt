@@ -35,6 +35,7 @@ import net.rwhps.server.util.game.command.CommandHandler
 import java.nio.file.Path
 import java.util.Collections
 import java.util.Optional
+import java.util.concurrent.CancellationException
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
@@ -352,7 +353,10 @@ internal class V2PluginContext(
             }
             if (player == null) {
                 try { future.get(2, TimeUnit.SECONDS) }
-                catch (error: Exception) {
+                catch (_: CancellationException) {
+                    allowReply.set(false)
+                    output("Plugin command cancelled before execution.")
+                } catch (error: Exception) {
                     allowReply.set(false)
                     future.cancel(true)
                     if (error is InterruptedException) Thread.currentThread().interrupt()
@@ -500,20 +504,21 @@ internal class V2PluginContext(
                     pluginLogSink.error(pluginId, "Scheduled task '$taskId' failed", error, runtimeMetrics)
                 }
             }
-            if (intervalMillis == null) {
-                Threads.newCountdown(taskName, taskGroup, "V2 plugin task", delayMillis.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(), TimeUnit.MILLISECONDS, guarded)
-            } else {
-                Threads.newTimedTask(
-                    taskName,
-                    taskGroup,
-                    "V2 plugin repeating task",
-                    delayMillis.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
-                    intervalMillis.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
-                    TimeUnit.MILLISECONDS,
-                    guarded
-                )
+            return PluginTaskRegistration.schedule(
+                scope, intervalMillis == null, guarded,
+                cancel = { Threads.closeTimeTask(taskName, taskGroup) }
+            ) { callback ->
+                val delay = delayMillis.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+                if (intervalMillis == null) {
+                    Threads.newCountdown(taskName, taskGroup, "V2 plugin task", delay, TimeUnit.MILLISECONDS, callback)
+                } else {
+                    Threads.newTimedTask(
+                        taskName, taskGroup, "V2 plugin repeating task", delay,
+                        intervalMillis.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
+                        TimeUnit.MILLISECONDS, callback
+                    )
+                }
             }
-            return scope.registration { Threads.closeTimeTask(taskName, taskGroup) }
         }
     }
 }
