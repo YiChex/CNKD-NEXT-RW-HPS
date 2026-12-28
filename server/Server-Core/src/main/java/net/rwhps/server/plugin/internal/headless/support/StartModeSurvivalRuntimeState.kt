@@ -35,6 +35,7 @@ internal data class StartModeSurvivalControlledPlayerState(
     val controlledAllyGroup: Int? = null,
     val controlledMainBuildings: Int = 0,
     val humanMainBuildings: Int = 0,
+    val primaryHumanMainBuildings: Int = 0,
     val error: String = ""
 ) {
     fun toDiagnosticString(): String {

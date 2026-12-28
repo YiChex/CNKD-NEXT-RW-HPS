@@ -54,14 +54,14 @@ try {
     $main = 'Server-Core/src/main/java/net/rwhps/server'
     $test = 'Server-Core/src/test/java/net/rwhps/server'
     $units = @(
-        'game/room/RoomOperation', 'plugin/GetVersion', 'plugin/v2/V2PluginExecution', 'util/game/SystemMessageTextSupport',
+        'game/room/RoomOperation', 'game/room/SurvivalHumanRoster', 'plugin/GetVersion', 'plugin/v2/V2PluginExecution', 'util/game/SystemMessageTextSupport',
         'plugin/beta/UpListSnapshotSupport', 'plugin/beta/UpListResponseSupport', 'plugin/beta/UpListRequestThrottle'
     )
     $policies = @(
         'BattleRoomLobbyRecoveryPolicy', 'BattleRoomTransitionPolicy', 'GameOverSettlePolicy',
         'GameSyncSafetyPolicy', 'LatencySampleWindow', 'MapPingMessageWhitelist',
         'OriginalSurrenderPacketProbe', 'StartModeHostAuthorityPolicy', 'StartModeNoNukesPriorityPolicy',
-        'StartModePersistentAuthorityPolicy', 'TeamSurrenderVotePolicy'
+        'StartModePersistentAuthorityPolicy', 'TeamSurrenderVotePolicy', 'SurvivalBuildingCounts'
     )
     $units += @($policies | ForEach-Object { "plugin/internal/headless/support/$_" })
     $kotlin = foreach ($unit in $units) {

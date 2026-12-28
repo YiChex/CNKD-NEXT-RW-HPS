@@ -261,6 +261,9 @@ internal object StartModeSurvivalSupport {
             val layout = StartModeSurvivalMapSupport.currentLayout(room)
             markSurvivalAiFlag(layout)
             val localPlayer = repairEngineLocalPlayer(layout, room)
+            if (localPlayer.error.isNotBlank()) {
+                return@runCatching StartModeSurvivalRuntimeSnapshot(error = localPlayer.error)
+            }
 
             val engine = StartModeSurvivalMissionAccessSupport.gameEngineOrNull()
                 ?: return@runCatching StartModeSurvivalRuntimeSnapshot(error = "game_engine_not_ready")
@@ -278,7 +281,7 @@ internal object StartModeSurvivalSupport {
             val primaryAi = aiStates.firstOrNull()
             val elapsed = currentElapsedSeconds()
             val humanMainBuildings = localPlayer.humanMainBuildings
-            val primaryHumanMainBuildings = StartModeSurvivalRuntimeQuerySupport.countMainBuildingsForPlayerIndex(layout.primaryHumanSlot.playerIndex)
+            val primaryHumanMainBuildings = localPlayer.primaryHumanMainBuildings
 
             if (missionSurvival && ended &&
                 // A native cooperative defeat now means no human units remain. The older HQ
@@ -394,6 +397,7 @@ internal object StartModeSurvivalSupport {
         return runCatching {
             val engine = StartModeSurvivalMissionAccessSupport.gameEngineOrNull()
                 ?: return@runCatching StartModeSurvivalControlledPlayerState(error = "game_engine_not_ready")
+            val buildings = StartModeSurvivalRuntimeQuerySupport.mainBuildings(layout)
             val before = engine.bs
             if (!usesNativeCooperativeBinding(engine, room)) {
                 val candidates = layout.humanSlots
@@ -404,7 +408,7 @@ internal object StartModeSurvivalSupport {
                     ?.map { it.index }
                     ?.toSet()
                     .orEmpty()
-                val preferred = candidates.firstOrNull { StartModeSurvivalRuntimeQuerySupport.countMainBuildingsForPlayer(it) > 0 }
+                val preferred = candidates.firstOrNull { buildings.count(it) > 0 }
                     ?: candidates.firstOrNull { it.k in onlineHumanIndexes }
                     ?: candidates.firstOrNull()
                 if (preferred != null && engine.bs !== preferred) {
@@ -419,8 +423,9 @@ internal object StartModeSurvivalSupport {
                 beforePlayerIndex = before?.k,
                 controlledPlayerIndex = controlled?.k,
                 controlledAllyGroup = controlled?.r,
-                controlledMainBuildings = StartModeSurvivalRuntimeQuerySupport.countMainBuildingsForPlayer(controlled),
-                humanMainBuildings = StartModeSurvivalRuntimeQuerySupport.countHumanMainBuildings(layout, primaryOnly = false)
+                controlledMainBuildings = buildings.count(controlled),
+                humanMainBuildings = buildings.humanTotal,
+                primaryHumanMainBuildings = buildings.count(n.k(layout.primaryHumanSlot.playerIndex))
             )
         }.getOrElse { error ->
             runtimeRepairFailures.incrementAndGet()

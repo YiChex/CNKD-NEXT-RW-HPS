@@ -59,56 +59,14 @@ internal object StartModeSurvivalRuntimeQuerySupport {
         }.getOrDefault(false)
     }
 
-    fun countHumanMainBuildings(
-        layout: StartModeSurvivalMapSupport.SurvivalLayout,
-        primaryOnly: Boolean
-    ): Int {
-        return runCatching {
-            val humanIndexes = if (primaryOnly) {
-                setOf(layout.primaryHumanSlot.playerIndex)
-            } else {
-                layout.humanPlayerIndexes
-            }
-            var count = 0
-            for (unit in am.bF()) {
-                if (
-                    unit is am &&
-                    !unit.bV &&
-                    !unit.u() &&
-                    unit.bX != null &&
-                    unit.bX.k in humanIndexes &&
-                    isMainBaseUnit(unit)
-                ) {
-                    count++
-                }
-            }
-            count
-        }.getOrDefault(0)
-    }
-
-    fun countMainBuildingsForPlayerIndex(playerIndex: Int): Int {
-        return countMainBuildingsForPlayer(n.k(playerIndex))
-    }
-
-    fun countMainBuildingsForPlayer(player: n?): Int {
-        if (player == null) {
-            return 0
+    fun mainBuildings(layout: StartModeSurvivalMapSupport.SurvivalLayout): SurvivalBuildingCounts<n> {
+        val counts = SurvivalBuildingCounts<n>(layout.humanPlayerIndexes)
+        for (unit in am.bF()) {
+            if (unit !is am || unit.bV || unit.u()) continue
+            val owner = unit.bX ?: continue
+            if (isMainBaseUnit(unit)) counts.record(owner, owner.k)
         }
-        return runCatching {
-            var count = 0
-            for (unit in am.bF()) {
-                if (
-                    unit is am &&
-                    !unit.bV &&
-                    !unit.u() &&
-                    unit.bX === player &&
-                    isMainBaseUnit(unit)
-                ) {
-                    count++
-                }
-            }
-            count
-        }.getOrDefault(0)
+        return counts
     }
 
     /**
