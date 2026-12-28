@@ -146,7 +146,11 @@ object Data {
     lateinit var configServer: BeanServerConfig
 
     /** Start mode specific configuration */
+    @Volatile
     lateinit var configStartMode: BeanStartModeConfig
+
+    internal fun startModeConfigOrNull(): BeanStartModeConfig? =
+        if (::configStartMode.isInitialized) configStartMode else null
 
     /** Room-level role/permission configuration for host, admins, and players. */
     lateinit var configRoomPermission: BeanRoomPermissionConfig

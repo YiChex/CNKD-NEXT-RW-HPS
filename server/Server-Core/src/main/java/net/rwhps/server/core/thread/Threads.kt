@@ -23,28 +23,36 @@ import java.util.concurrent.TimeUnit
  * @author Dr (dr@der.kim)
  */
 object Threads {
-    private val CORE_THREAD: ThreadPoolExecutor = GetNewThreadPool.getNewFixedThreadPool(
-        coreThreadPoolSize(),
-        "Core-",
-        coreQueueCapacity(),
-        30L,
-        Data.pureStartMode
-    )
-    private var CORE_NET_THREAD: ThreadPoolExecutor = GetNewThreadPool.getNewFixedThreadPool(
-        coreNetThreadPoolSize(),
-        "Core-Net-",
-        coreNetQueueCapacity(),
-        30L,
-        Data.pureStartMode
-    )
-    private val SERVICE = TimeTaskManage() // 10 Thread
-    private val OTHER_THREAD: ThreadPoolExecutor = GetNewThreadPool.getNewFixedThreadPool(
-        otherThreadPoolSize(),
-        "Other-",
-        otherQueueCapacity(),
-        30L,
-        true
-    )
+    // Data.core registers both settings and administration callbacks during startup.
+    // Let those registrations finish without loading Data again or starting Quartz.
+    private object Pools {
+        // The console can wait in readLine for the process lifetime. A game port
+        // and the optional web port also block independently in closeFuture.sync.
+        // One worker in either pool can permanently starve the next submission.
+        val CORE_THREAD: ThreadPoolExecutor = GetNewThreadPool.getNewFixedThreadPool(
+            2,
+            "Core-",
+            coreQueueCapacity(),
+            30L,
+            Data.pureStartMode
+        )
+        @Volatile var CORE_NET_THREAD: ThreadPoolExecutor = GetNewThreadPool.getNewFixedThreadPool(
+            2,
+            "Core-Net-",
+            coreNetQueueCapacity(),
+            30L,
+            Data.pureStartMode
+        )
+        val OTHER_THREAD: ThreadPoolExecutor = GetNewThreadPool.getNewFixedThreadPool(
+            otherThreadPoolSize(),
+            "Other-",
+            otherQueueCapacity(),
+            30L,
+            true
+        )
+    }
+
+    private val service by lazy { TimeTaskManage() }
 
     /** Execute runnable on exit  */
     private val SAVE_POOL = Seq<Runnable>()
@@ -56,10 +64,10 @@ object Threads {
      */
     @JvmStatic
     fun close() {
-        CORE_THREAD.shutdownNow()
-        CORE_NET_THREAD.shutdownNow()
-        SERVICE.shutdownNow()
-        OTHER_THREAD.shutdownNow()
+        Pools.CORE_THREAD.shutdownNow()
+        Pools.CORE_NET_THREAD.shutdownNow()
+        service.shutdownNow()
+        Pools.OTHER_THREAD.shutdownNow()
     }
 
     /**
@@ -67,9 +75,9 @@ object Threads {
      */
     @JvmStatic
     fun closeNet() {
-        CORE_NET_THREAD.shutdownNow()
-        CORE_NET_THREAD = GetNewThreadPool.getNewFixedThreadPool(
-            coreNetThreadPoolSize(),
+        Pools.CORE_NET_THREAD.shutdownNow()
+        Pools.CORE_NET_THREAD = GetNewThreadPool.getNewFixedThreadPool(
+            2,
             "Core-Net-",
             coreNetQueueCapacity(),
             30L,
@@ -84,7 +92,7 @@ object Threads {
      */
     @JvmStatic
     fun newThreadOther(run: Runnable) {
-        OTHER_THREAD.execute(run)
+        Pools.OTHER_THREAD.execute(run)
     }
 
     /**
@@ -94,7 +102,7 @@ object Threads {
      */
     @JvmStatic
     fun newThreadCore(run: Runnable) {
-        CORE_THREAD.execute(run)
+        Pools.CORE_THREAD.execute(run)
     }
 
     /**
@@ -104,7 +112,7 @@ object Threads {
      */
     @JvmStatic
     fun newThreadCoreNet(run: Runnable) {
-        CORE_NET_THREAD.execute(run)
+        Pools.CORE_NET_THREAD.execute(run)
     }
 
     /**
@@ -159,7 +167,7 @@ object Threads {
     fun newCountdown(
         taskFlagName: String, taskFlagGroup: String, taskFlagDescription: String, endTime: Int, timeUnit: TimeUnit, run: Runnable
     ) {
-        SERVICE.addCountdown(
+        service.addCountdown(
                 taskFlagName,
                 taskFlagGroup,
                 taskFlagDescription,
@@ -202,7 +210,7 @@ object Threads {
         timeUnit: TimeUnit,
         run: Runnable
     ) {
-        SERVICE.addTimedTask(
+        service.addTimedTask(
                 taskFlagName,
                 taskFlagGroup,
                 taskFlagDescription,
@@ -230,7 +238,7 @@ object Threads {
      */
     @JvmStatic
     fun containsTimeTask(taskFlagName: String, taskFlagGroup: String): Boolean {
-        return SERVICE.contains(taskFlagName, taskFlagGroup)
+        return service.contains(taskFlagName, taskFlagGroup)
     }
 
     /**
@@ -251,7 +259,7 @@ object Threads {
      */
     @JvmStatic
     fun pause(name: String, group: String) {
-        SERVICE.pause(name, group)
+        service.pause(name, group)
     }
 
     /**
@@ -272,7 +280,7 @@ object Threads {
      */
     @JvmStatic
     fun unPause(name: String, group: String) {
-        SERVICE.unPause(name, group)
+        service.unPause(name, group)
     }
 
     /**
@@ -297,7 +305,7 @@ object Threads {
     @JvmStatic
     @JvmOverloads
     fun closeTimeTask(taskFlagName: String, taskFlagGroup: String, run: Runnable? = null): Boolean {
-        val flag = SERVICE.remove(taskFlagName, taskFlagGroup)
+        val flag = service.remove(taskFlagName, taskFlagGroup)
         if (flag) {
             run?.run()
         }
@@ -306,15 +314,11 @@ object Threads {
 
     fun buildDiagnostics(): List<String> {
         return listOf(
-            formatPoolState("Core", CORE_THREAD),
-            formatPoolState("Core-Net", CORE_NET_THREAD),
-            formatPoolState("Other", OTHER_THREAD)
+            formatPoolState("Core", Pools.CORE_THREAD),
+            formatPoolState("Core-Net", Pools.CORE_NET_THREAD),
+            formatPoolState("Other", Pools.OTHER_THREAD)
         )
     }
-
-    private fun coreThreadPoolSize(): Int = if (Data.pureStartMode) 1 else 2
-
-    private fun coreNetThreadPoolSize(): Int = if (Data.pureStartMode) 1 else 2
 
     private fun otherThreadPoolSize(): Int = if (Data.pureStartMode) 2 else 4
 

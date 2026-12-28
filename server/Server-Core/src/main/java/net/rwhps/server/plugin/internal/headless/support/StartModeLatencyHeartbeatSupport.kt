@@ -73,7 +73,7 @@ internal object StartModeLatencyHeartbeatSupport {
     }
 
     fun latencyHeartbeatMillis(): Long {
-        val configuredMillis = Data.configStartMode?.latencyHeartbeatMillis ?: DEFAULT_INTERVAL_MILLIS
+        val configuredMillis = Data.startModeConfigOrNull()?.latencyHeartbeatMillis ?: DEFAULT_INTERVAL_MILLIS
         return if (configuredMillis == LEGACY_DEFAULT_INTERVAL_MILLIS) {
             DEFAULT_INTERVAL_MILLIS
         } else {
