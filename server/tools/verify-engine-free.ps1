@@ -53,7 +53,10 @@ try {
 
     $main = 'Server-Core/src/main/java/net/rwhps/server'
     $test = 'Server-Core/src/test/java/net/rwhps/server'
+    & $javac --release 11 -encoding UTF-8 -d $classes "$main/util/game/command/CommandRegistry.java"
+    if ($LASTEXITCODE) { throw 'Command registry compilation failed' }
     $units = @(
+        'command/StartModeTriagePolicy',
         'dependent/redirections/game/CooperativeSurvivalVerdictTransformer',
         'analytics/StatisticsBuffer', 'analytics/StatisticsFrames', 'analytics/StatisticsTimings',
         'game/room/RoomOperation', 'game/room/SurvivalHumanRoster', 'plugin/GetVersion', 'plugin/v2/V2PluginExecution', 'util/game/SystemMessageTextSupport',
@@ -72,6 +75,7 @@ try {
         "$main/$unit.kt"
         "$test/${unit}Test.kt"
     }
+    $kotlin += @("$test/util/game/command/CommandRegistryTest.kt")
     $kotlin += @("$main/plugin/internal/headless/support/GameQueueMetrics.kt")
     $kotlin += @("$main/plugin/PluginRuntimeMetrics.kt", "$main/plugin/v2/PluginLogSink.kt")
     $kotlin += @(Get-ChildItem ASM-Framework/src/main/kotlin,ASM-Framework/src/test/kotlin -Filter '*.kt' -Recurse -File | ForEach-Object FullName)

@@ -13,10 +13,12 @@ internal object RuntimeConfigCandidate {
     }
 
     fun <T: AbstractBeanConfig> read(file: FileUtils, type: Class<T>, default: () -> T, required: Boolean = false): T {
-        require(!required || file.exists()) { "${file.name} is missing; runtime configuration was kept" }
-        val raw = if (file.exists()) file.file.readText(Charsets.UTF_8) else ""
-        require(!file.exists() || raw.isNotBlank()) { "${file.name} is empty; runtime configuration was kept" }
-        val value = if (raw.isBlank()) default() else {
+        val value = if (!file.exists()) {
+            require(!required) { "${file.name} is missing; runtime configuration was kept" }
+            default()
+        } else {
+            val raw = file.file.readText(Charsets.UTF_8)
+            require(raw.isNotBlank()) { "${file.name} is empty; runtime configuration was kept" }
             require(JsonParser.parseString(raw).isJsonObject) { "${file.name} must be an object" }
             net.rwhps.server.util.inline.toGson(raw, type)
         }

@@ -9,20 +9,13 @@
 
 package net.rwhps.server.command
 
+import java.util.concurrent.atomic.AtomicInteger
 import net.rwhps.server.command.relay.RelayCommands
 import net.rwhps.server.core.Initialization
 import net.rwhps.server.core.NetServer
 import net.rwhps.server.core.RuntimeModeSupport
 import net.rwhps.server.core.thread.Threads
-import net.rwhps.server.data.bean.BeanRelayApiConfig
-import net.rwhps.server.data.bean.BeanRelayConfig
-import net.rwhps.server.data.bean.BeanRelayLicenseConfig
-import net.rwhps.server.data.bean.BeanRelayRoomCodeConfig
-import net.rwhps.server.data.bean.BeanRelayTextAuditConfig
 import net.rwhps.server.data.bean.BeanPersistentAccessConfig
-import net.rwhps.server.data.bean.BeanRoomPermissionConfig
-import net.rwhps.server.data.bean.ServerConfigRepository
-import net.rwhps.server.data.bean.RuntimeConfigCandidate
 import net.rwhps.server.data.global.Data
 import net.rwhps.server.data.global.NetStaticData
 import net.rwhps.server.dependent.HotLoadClass
@@ -36,22 +29,12 @@ import net.rwhps.server.net.api.RelayApiSupport
 import net.rwhps.server.net.api.RelayLicenseSupport
 import net.rwhps.server.net.core.IRwHps
 import net.rwhps.server.plugin.PluginLoadData
-import net.rwhps.server.plugin.beta.UpListMain
 import net.rwhps.server.plugin.center.PluginCenter
-import net.rwhps.server.plugin.internal.headless.support.StartModeGameOptionSupport
+import net.rwhps.server.plugin.internal.headless.support.SingleRoomLowLatencySupport
 import net.rwhps.server.plugin.internal.headless.support.StartModeAdvertisingRedirectSupport
-import net.rwhps.server.plugin.internal.headless.support.StartModeAutoStartSupport
-import net.rwhps.server.plugin.internal.headless.support.StartModeLatencyHeartbeatSupport
-import net.rwhps.server.plugin.internal.headless.support.StartModeLobbySupport
 import net.rwhps.server.plugin.internal.headless.support.StartModeMapLockSupport
 import net.rwhps.server.plugin.internal.headless.support.StartModePersistentAccessSupport
-import net.rwhps.server.plugin.internal.headless.support.StartModeGameOverReturnSupport
-import net.rwhps.server.plugin.internal.headless.support.StartModeGameCommandCompatibilitySupport
-import net.rwhps.server.plugin.internal.headless.support.StartModePlayerExperienceSupport
-import net.rwhps.server.plugin.internal.headless.support.StartModeReadinessSupport
 import net.rwhps.server.plugin.internal.headless.support.StartModeRoomPermissionSupport
-import net.rwhps.server.plugin.internal.headless.support.StartModeSurrenderSupport
-import net.rwhps.server.plugin.internal.headless.support.SingleRoomLowLatencySupport
 import net.rwhps.server.util.SystemUtils
 import net.rwhps.server.util.annotations.NeedHelp
 import net.rwhps.server.util.console.tab.TabDefaultEnum
@@ -59,8 +42,6 @@ import net.rwhps.server.util.file.FileUtils
 import net.rwhps.server.util.file.plugin.PluginManage
 import net.rwhps.server.util.game.command.CommandHandler
 import net.rwhps.server.util.log.Log
-import java.util.*
-import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * @author Dr (dr@der.kim)
@@ -132,7 +113,7 @@ class CoreCommands(handler: CommandHandler) {
         }
 
         handler.register("reloadconfig", "serverCommands.reloadconfig") { _: Array<String>?, log: StrCons ->
-            reloadRuntimeConfig(log)
+            RuntimeConfigReload.reload(log)
         }
 
         handler.register("exit", "serverCommands.exit") { Data.core.exit() }
@@ -171,7 +152,7 @@ class CoreCommands(handler: CommandHandler) {
         }
 
         handler.register("pluginlog", "[status]", "#V2 plugin log diagnostics") { args: Array<String>?, log: StrCons ->
-            when (args?.firstOrNull()?.lowercase(Locale.getDefault()).orEmpty()) {
+            when (args?.firstOrNull()?.lowercase().orEmpty()) {
                 "", "status", "diagnose" -> PluginLogDiagnosticsSupport.buildReport().forEach { log(it) }
                 else -> log("Usage: pluginlog [status]")
             }
@@ -207,7 +188,7 @@ class CoreCommands(handler: CommandHandler) {
         }
 
         handler.register("maintenance", "[plan|clean-cache|clean-replays|clean-logs] [confirm] [days]", "#Maintenance cleanup diagnostics") { arg: Array<String>?, log: StrCons ->
-            val action = arg?.getOrNull(0)?.lowercase(Locale.getDefault()) ?: "plan"
+            val action = arg?.getOrNull(0)?.lowercase() ?: "plan"
             val confirm = arg?.any { it.equals("confirm", ignoreCase = true) } == true
             val keepDays = arg?.mapNotNull { it.toIntOrNull() }?.firstOrNull() ?: 14
             val lines = when (action) {
@@ -226,17 +207,17 @@ class CoreCommands(handler: CommandHandler) {
         }
 
         handler.register("startmode", "[diagnose|bootcheck|pretest|nocontrol]", "#Start Mode diagnostics") { arg: Array<String>?, log: StrCons ->
-            when (arg?.getOrNull(0)?.lowercase(Locale.getDefault()) ?: "diagnose") {
-                "diagnose", "status" -> renderStartModeDiagnostics().forEach { log(it) }
+            when (arg?.getOrNull(0)?.lowercase() ?: "diagnose") {
+                "diagnose", "status" -> StartModeDiagnostics.diagnose().forEach { log(it) }
                 "bootcheck", "startup", "first", "config" -> StartModeBootCheckSupport.buildSummary().forEach { log(it) }
                 "pretest", "checklist", "firsttest", "first-test", "ready" -> StartModeFirstTestChecklistSupport.buildChecklist().forEach { log(it) }
-                "nocontrol", "no-control", "no_control", "triage", "incident" -> renderNoControlIncidentTriageDiagnostics().forEach { log(it) }
+                "nocontrol", "no-control", "no_control", "triage", "incident" -> StartModeDiagnostics.noControl().forEach { log(it) }
                 else -> log("Usage: startmode [diagnose|bootcheck|pretest|nocontrol]")
             }
         }
 
         handler.register("lowlatency", "[action] [profile]", "#Single-room low-latency diagnostics") { arg: Array<String>?, log: StrCons ->
-            when (arg?.getOrNull(0)?.lowercase(Locale.getDefault()) ?: "status") {
+            when (arg?.getOrNull(0)?.lowercase() ?: "status") {
                 "readout", "checklist", "firsttest", "first-test", "verdict" -> SingleRoomLowLatencySupport.buildFirstTestReadout().forEach { log(it) }
                 "summary", "report", "result", "test" -> SingleRoomLowLatencySupport.buildTestSummary().forEach { log(it) }
                 "experience", "feel", "ux" -> SingleRoomLowLatencySupport.buildExperienceSummary().forEach { log(it) }
@@ -250,7 +231,7 @@ class CoreCommands(handler: CommandHandler) {
         }
 
         handler.register("advertising", "[status|check]", "#Advertising redirect diagnostics") { arg: Array<String>?, log: StrCons ->
-            when (arg?.getOrNull(0)?.lowercase(Locale.getDefault()) ?: "status") {
+            when (arg?.getOrNull(0)?.lowercase() ?: "status") {
                 "status", "diagnose" -> StartModeAdvertisingRedirectSupport.buildDiagnostics().forEach { log(it) }
                 "check", "probe" -> StartModeAdvertisingRedirectSupport.checkTargetNow().forEach { log(it) }
                 else -> log("Usage: advertising [status|check]")
@@ -342,7 +323,7 @@ class CoreCommands(handler: CommandHandler) {
             /* Register Relay Protocol Command */
             RelayCommands(handler)
 
-            Log.set(Data.config.log.uppercase(Locale.getDefault()))
+            Log.set(Data.config.log.uppercase())
 
             handler.handleMessage("startnetservice ${NetService.coreID()} true 5201 5500", IRwHpsManage.addIRwHps(IRwHps.NetType.RelayProtocol)) //5200 6500
         }
@@ -359,11 +340,10 @@ class CoreCommands(handler: CommandHandler) {
             /* Register Relay Protocol Command */
             RelayCommands(handler)
 
-            Log.set(Data.config.log.uppercase(Locale.getDefault()))
+            Log.set(Data.config.log.uppercase())
 
             handler.handleMessage("startnetservice ${NetService.coreID()} true 7000 8000", IRwHpsManage.addIRwHps(IRwHps.NetType.RelayMulticastProtocol))
         }
-
 
         handler.register("startnetservice", "<id> <isPort> [sPort] [ePort]", "HIDE") { arg: Array<String>?, net: IRwHps ->
             if (arg != null) {
@@ -404,437 +384,11 @@ class CoreCommands(handler: CommandHandler) {
         private val localeUtil = Data.i18NBundle
     }
 
-    private data class ReloadCandidate(
-        val core: net.rwhps.server.data.bean.BeanCoreConfig,
-        val server: net.rwhps.server.data.bean.BeanServerConfig,
-        val start: net.rwhps.server.data.bean.BeanStartModeConfig,
-        val permission: BeanRoomPermissionConfig,
-        val access: BeanPersistentAccessConfig,
-        val relay: BeanRelayConfig,
-        val api: BeanRelayApiConfig,
-        val code: BeanRelayRoomCodeConfig,
-        val text: BeanRelayTextAuditConfig,
-        val license: BeanRelayLicenseConfig
-    )
-
-    @Synchronized
-    private fun reloadRuntimeConfig(log: StrCons) {
-        val runningPureStartMode = Data.pureStartMode
-        if (HeadlessModuleManage.initHPS()) {
-            val room = HeadlessModuleManage.hps.room
-            if (room.isStartGame || room.isLobbyPlayerSyncBlocked() || StartModeAutoStartSupport.isStartOperationInProgress()) {
-                log("Config reload rejected: wait until the room is back in a stable lobby. No runtime values changed.")
-                return
-            }
-        }
-        val previousCore = Data.config
-        val previousServer = Data.configServer
-        val previousStart = Data.configStartMode
-        val previousPermission = Data.configRoomPermission
-        val previousAccess = Data.configPersistentAccess
-        val previousRelay = Data.configRelay
-        val previousApi = Data.configRelayApi
-        val previousCode = Data.configRelayRoomCode
-        val previousText = Data.configRelayTextAudit
-        val previousLicense = Data.configRelayLicense
-        val previousOptions = StartModeGameOptionSupport.captureLobbyOptionState()
-        // Parse every file and all nested fields before publishing a single new reference.
-        val candidate = runCatching {
-            val file = RuntimeConfigCandidate.main(ServerConfigRepository.fileUtils.file.readText(Charsets.UTF_8))
-            val core = file.toCoreConfig().also { it.bindFile(ServerConfigRepository.fileUtils); it.readProperty() }
-            val server = file.toServerConfig().also { it.bindFile(ServerConfigRepository.fileUtils); it.readProperty() }
-            val start = file.toStartModeConfig().also { it.bindFile(ServerConfigRepository.fileUtils); it.readProperty() }
-            val permission = RuntimeConfigCandidate.read(BeanRoomPermissionConfig.fileUtils, BeanRoomPermissionConfig::class.java, ::BeanRoomPermissionConfig, required = true)
-            val access = RuntimeConfigCandidate.read(BeanPersistentAccessConfig.fileUtils, BeanPersistentAccessConfig::class.java, ::BeanPersistentAccessConfig, required = true)
-            // Force validation of lists which Gson can otherwise deserialize as null.
-            access.bannedUUIDs.forEach { require(it.isNotBlank()) { "Empty banned UUID" } }
-            access.bannedIPs.forEach { require(it.isNotBlank()) { "Empty banned IP" } }
-            access.bannedIP24.forEach { require(it.isNotBlank()) { "Empty banned subnet" } }
-            listOf(access.autoHostUUIDs, access.adminUUIDs, access.superAdminUUIDs).forEach { entries ->
-                entries.forEach { require(it.isNotBlank()) { "Empty administrator UUID" } }
-            }
-            access.admins.forEach {
-                require(it.uuid.isNotBlank() && it.role.isNotBlank()) { "Empty administrator UUID/role" }
-                it.name.trim()
-            }
-            permission.host.allowMovePlayers; permission.admin.allowMovePlayers; permission.player.allowMovePlayers; permission.moderation.superAdminBypass
-            val relay = if (runningPureStartMode) previousRelay else RuntimeConfigCandidate.read(BeanRelayConfig.fileUtils, BeanRelayConfig::class.java, ::BeanRelayConfig)
-            val api = if (runningPureStartMode) previousApi else RuntimeConfigCandidate.read(BeanRelayApiConfig.fileUtils, BeanRelayApiConfig::class.java, ::BeanRelayApiConfig)
-            val code = if (runningPureStartMode) previousCode else RuntimeConfigCandidate.read(BeanRelayRoomCodeConfig.fileUtils, BeanRelayRoomCodeConfig::class.java, ::BeanRelayRoomCodeConfig)
-            val text = if (runningPureStartMode) previousText else RuntimeConfigCandidate.read(BeanRelayTextAuditConfig.fileUtils, BeanRelayTextAuditConfig::class.java, ::BeanRelayTextAuditConfig)
-            val license = RuntimeConfigCandidate.read(BeanRelayLicenseConfig.fileUtils, BeanRelayLicenseConfig::class.java, ::BeanRelayLicenseConfig)
-            ReloadCandidate(core, server, start, permission, access, relay, api, code, text, license)
-        }.getOrElse { error ->
-            log("Config reload rejected before applying values: ${error.javaClass.simpleName}: ${error.message}")
-            return
-        }
-        if (previousCore.port != candidate.core.port || previousCore.webPort != candidate.core.webPort ||
-            previousCore.rconPort != candidate.core.rconPort || previousServer.maxPlayer != candidate.server.maxPlayer ||
-            previousServer.singleRoomLowLatency.nettyWorkerThreadsOverride != candidate.server.singleRoomLowLatency.nettyWorkerThreadsOverride) {
-            log("Config reload requires a restart: changed ports, maxPlayer or Netty worker count. All running values were kept; restart to apply the file.")
-            return
-        }
-        val previousEngine = try { StartModeGameOptionSupport.captureEngineLobbyOptions() } catch (error: Exception) {
-            log("Config reload rejected: cannot snapshot engine settings. No runtime references changed.")
-            return
-        }
-        val heartbeatChanged = previousStart.latencyHeartbeatMillis != candidate.start.latencyHeartbeatMillis
-        Data.config = candidate.core
-        Data.configServer = candidate.server
-        Data.configStartMode = candidate.start
-        Data.configRoomPermission = candidate.permission
-        Data.configPersistentAccess = candidate.access
-        Data.configRelay = candidate.relay
-        Data.configRelayApi = candidate.api
-        Data.configRelayRoomCode = candidate.code
-        Data.configRelayTextAudit = candidate.text
-        Data.configRelayLicense = candidate.license
-        try {
-            check(StartModeGameOptionSupport.applyConfiguredLobbyDefaultsToCurrentHeadless()) { "lobby_game_thread_apply_failed" }
-            if (heartbeatChanged) StartModeLatencyHeartbeatSupport.onIntervalChanged()
-        } catch (error: Exception) {
-            Data.config = previousCore; Data.configServer = previousServer; Data.configStartMode = previousStart
-            Data.configRoomPermission = previousPermission; Data.configPersistentAccess = previousAccess
-            Data.configRelay = previousRelay; Data.configRelayApi = previousApi; Data.configRelayRoomCode = previousCode
-            Data.configRelayTextAudit = previousText; Data.configRelayLicense = previousLicense
-            if (heartbeatChanged) {
-                // A join may have created the timer while the candidate was visible.
-                try {
-                    StartModeLatencyHeartbeatSupport.onIntervalChanged()
-                } catch (rollback: Exception) {
-                    Log.error("Failed to restore the heartbeat interval after config rollback", rollback)
-                }
-            }
-            StartModeGameOptionSupport.restoreLobbyOptionState(previousOptions)
-            val restored = runCatching { StartModeGameOptionSupport.restoreEngineLobbyOptions(previousEngine) }.getOrDefault(false)
-            log("Config reload failed; runtime references rolled back. Engine rollback=${restored}: ${error.message}")
-            return
-        }
-        StartModeSurrenderSupport.onSurrenderModeConfigReload(previousStart.enableIndividualSurrender, candidate.start.enableIndividualSurrender)
-        StartModePersistentAccessSupport.applyConfiguredAccessToRuntime(migrateRuntime = false)
-        Data.pureStartMode = runningPureStartMode
-
-        if (runningPureStartMode) {
-            Data.configRelay = BeanRelayConfig(
-                mainID = "CNKD-START",
-                mainServer = false,
-                upList = Data.config.autoUpList,
-                decision = net.rwhps.server.data.bean.BeanRelayDecisionConfig(
-                    enableSmartPublicRoomDispatch = false,
-                    fallbackToCoreWhenNoNodeAvailable = false,
-                    enableNodeStatusAutoRefresh = false,
-                    uplistAdvertisedMaxPlayerSize = Data.configServer.maxPlayer.coerceAtLeast(1),
-                    reserveServerListSlot = false,
-                    enableSinglePublicRoomPerIpLimit = false,
-                    recyclePublicRoomOnStartGame = false,
-                    enableRelayRoomRecycle = false
-                ),
-                monitoring = net.rwhps.server.data.bean.BeanRelayMonitoringConfig(
-                    apiEnable = false
-                ),
-                self = net.rwhps.server.data.bean.BeanRelaySelfConfig(
-                    displayName = Data.config.serverName,
-                    shortName = "CNKD",
-                    joinBaseUrl = "",
-                    shareRoomNodeCode = "",
-                    listOpenText = "List open"
-                )
-            )
-            Data.configRelayApi = BeanRelayApiConfig(
-                enableStatusPage = false,
-                enableStatusApi = false,
-                enableRoomsApi = false,
-                enableAdminApi = false,
-                roomsApiRequireWhitelist = true,
-                adminApiRequireWhitelist = true,
-                corsAllowAllOrigins = false
-            )
-            Data.configRelayRoomCode = BeanRelayRoomCodeConfig(
-                enable = false,
-                localNodeCode = ""
-            )
-            Data.configRelayTextAudit = BeanRelayTextAuditConfig(enable = false)
-        }
-
-        if (HeadlessModuleManage.initHPS()) {
-            StartModeMapLockSupport.applyLockedMapIfNeeded()
-            StartModeLobbySupport.onServerStarted()
-        }
-        UpListMain.onConfigReload("reloadconfig")
-
-        log("Reloaded runtime config; lobby income/unit limit/credits/fog/nukes applied.")
-        log("autoUpList=${Data.config.autoUpList}, listExperimentEnabled=${Data.config.listExperimentEnabled}, mapLock=${Data.configStartMode.enableMapLock}, lockMap=${Data.configStartMode.lockMap}")
-        log("persistentAccess=${Data.configPersistentAccess.enable}, persistentBlacklist=${Data.configPersistentAccess.persistentBlacklistEnabled}, persistentAdmin=${Data.configPersistentAccess.persistentAdminEnabled}")
-        if (RuntimeModeSupport.isPureStartCommand(Data.config.defStartCommand) != runningPureStartMode) {
-            log("Note: defStartCommand changed, but current process mode will stay as-is until restart.")
-        }
-    }
-
-    private fun renderStartModeDiagnostics(): List<String> {
-        val lines = mutableListOf<String>()
-        lines += "========== STARTMODE =========="
-        lines += "pureStartMode=${Data.pureStartMode}"
-        lines += "defStartCommand=${Data.config.defStartCommand}"
-        lines += "port=${Data.config.port}"
-        lines += "serverName=${Data.config.serverName}"
-        lines += "autoUpList=${Data.config.autoUpList}"
-        lines += "maxPlayer=${Data.configServer.maxPlayer}"
-        lines += "saveRePlayFile=${Data.configServer.saveRePlayFile}"
-        lines += "roomPermissionEnabled=${Data.configRoomPermission.enable}"
-        lines += "mapLockEnabled=${Data.configStartMode.enableMapLock}"
-        lines += "lockMap=${Data.configStartMode.lockMap.ifBlank { "<blank>" }}"
-        lines += "survivalMode=${Data.configStartMode.enableSurvivalMapMode}"
-        lines += "freeForAllMode=${Data.configStartMode.enableFreeForAllMode}"
-        lines += "alternateTeamsOnJoin=${Data.configStartMode.enableAlternateTeamsOnJoin}"
-        StartModeAutoStartSupport.buildAutoStartDiagnostics()
-            .entries
-            .forEach { lines += "autostart.${it.key}=${it.value}" }
-        lines += StartModeLobbySupport.buildDiagnostics()
-        lines += StartModeGameOptionSupport.buildDiagnostics()
-        lines += StartModeReadinessSupport.buildDiagnostics()
-        lines += StartModeGameOverReturnSupport.buildDiagnostics()
-        lines += renderStartModeRoomStateDiagnostics()
-        lines += StartModePlayerExperienceSupport.buildDiagnostics()
-        lines += StartModeMapLockSupport.buildDiagnostics()
-        lines += StartModeRoomPermissionSupport.buildDiagnostics()
-        lines += StartModePersistentAccessSupport.buildDiagnostics()
-        lines += renderNoControlIncidentTriageDiagnostics()
-        lines += Threads.buildDiagnostics()
-        return lines
-    }
-
-    private fun renderStartModeRoomStateDiagnostics(): List<String> {
-        val lines = mutableListOf<String>()
-        lines += "========== ROOM STATE =========="
-        if (!HeadlessModuleManage.initHPS()) {
-            lines += "room.hpsReady=false"
-            lines += "flow.stateConsistency=unknown"
-            lines += "flow.stateConsistencyReason=headless_not_ready"
-            return lines
-        }
-
-        val room = HeadlessModuleManage.hps.room
-        val roomStarted = room.isStartGame
-        val resetInProgress = room.isGameOverResetInProgress()
-        val gameOverState = StartModeGameOverReturnSupport.currentState
-        val mapEngineReady = SingleRoomLowLatencySupport.isMapEngineReady()
-        val consistencyReason = startModeRoomStateConsistencyReason(roomStarted, resetInProgress)
-        val consistency = startModeRoomStateConsistency(consistencyReason)
-        val presence = room.playerManage.buildPlayerPresenceSnapshot()
-
-        lines += "room.hpsReady=true"
-        lines += "room.started=$roomStarted"
-        lines += "room.resetInProgress=$resetInProgress"
-        lines += "room.resetInProgressAgeMs=${room.gameOverResetAgeMillis()}"
-        lines += "room.battleRoomTransitionInProgress=${room.isBattleRoomTransitionInProgress()}"
-        lines += "room.battleRoomTransitionAgeMs=${room.battleRoomTransitionAgeMillis()}"
-        lines += "room.battleRoomTransitionPhase=${room.battleRoomTransitionPhase()}"
-        lines += "room.lobbyPlayerSyncCooldownRemainingMs=${room.lobbyPlayerSyncCooldownRemainingMillis()}"
-        lines += "room.lobbyLifecycleGeneration=${room.lobbyLifecycleGeneration()}"
-        lines += "room.playerGroupCount=${presence.connectedOccupants}"
-        lines += "room.playerAllCount=${presence.reservedOccupants}"
-        lines += "room.connectedHumanCount=${presence.connectedHumanCount}"
-        lines += "room.graceProtectedHumanCount=${presence.graceProtectedHumanCount}"
-        lines += "room.reconnectGraceHumanCount=${presence.reconnectGraceHumanCount}"
-        lines += "room.map=${room.maps.mapName}"
-        lines += "room.mapEngineReady=$mapEngineReady"
-        lines += "flow.gameOverState=${gameOverState.name}"
-        lines += "flow.gameCommandHotPathReady=${SingleRoomLowLatencySupport.isGameCommandHotPathRoomReady(roomStarted, resetInProgress)}"
-        lines += "flow.stateConsistency=$consistency"
-        lines += "flow.stateConsistencyReason=$consistencyReason"
-        return lines
-    }
-
-    private fun renderNoControlIncidentTriageDiagnostics(): List<String> {
-        val lines = mutableListOf<String>()
-        lines += "========== NO CONTROL TRIAGE =========="
-        if (!HeadlessModuleManage.initHPS()) {
-            lines += "noControl.triage.level=action"
-            lines += "noControl.triage.primary=headless_not_ready"
-            lines += "noControl.triage.next=startmode_bootcheck_or_startup_log"
-            return lines
-        }
-
-        val room = HeadlessModuleManage.hps.room
-        val roomStarted = room.isStartGame
-        val resetInProgress = room.isGameOverResetInProgress()
-        val gameOverState = StartModeGameOverReturnSupport.currentState
-        val mapEngineReady = SingleRoomLowLatencySupport.isMapEngineReady()
-        val consistencyReason = startModeRoomStateConsistencyReason(roomStarted, resetInProgress)
-        val consistency = startModeRoomStateConsistency(consistencyReason)
-        val hotPathReady = SingleRoomLowLatencySupport.isGameCommandHotPathRoomReady(roomStarted, resetInProgress)
-        val presence = room.playerManage.buildPlayerPresenceSnapshot()
-        val playerCount = presence.connectedOccupants
-        val reservedPlayerCount = presence.reservedOccupants
-        val players = noControlPlayerSnapshots()
-        val humanCount = players.count { !it.isAi }
-        val controllableHumanCount = players.count { !it.isAi && !it.isSpectator && it.connectionBound && !it.stale }
-        val spectatorHumanCount = players.count { !it.isAi && it.isSpectator }
-        val staleHumanCount = players.count { !it.isAi && it.stale }
-        val unboundHumanCount = players.count { !it.isAi && !it.connectionBound }
-
-        val primary = when {
-            consistency == "warn" -> "room_state_mismatch"
-            resetInProgress || StartModeGameOverReturnSupport.isSettling() -> "reset_or_settle_in_progress"
-            roomStarted && humanCount > 0 && controllableHumanCount == 0 -> "no_controllable_human_after_start"
-            roomStarted && spectatorHumanCount > 0 -> "spectator_human_after_start"
-            roomStarted && (staleHumanCount > 0 || unboundHumanCount > 0) -> "stale_or_unbound_human_after_start"
-            roomStarted && !mapEngineReady -> "map_engine_not_ready_in_started_room"
-            roomStarted && !hotPathReady -> "hot_path_not_ready_in_started_room"
-            roomStarted && playerCount > 0 -> "server_flow_ok_check_gamecommand_metrics"
-            !roomStarted -> "lobby_or_not_started"
-            else -> "unknown"
-        }
-        val level = when (primary) {
-            "room_state_mismatch",
-            "no_controllable_human_after_start",
-            "stale_or_unbound_human_after_start",
-            "map_engine_not_ready_in_started_room",
-            "hot_path_not_ready_in_started_room",
-            "unknown" -> "action"
-
-            "reset_or_settle_in_progress",
-            "spectator_human_after_start" -> "watch"
-
-            else -> "observe"
-        }
-        val resetOrSettleRecheckSeconds = StartModeGameOverReturnSupport.recommendedSettleRecheckSeconds()
-        val next = when (primary) {
-            "room_state_mismatch" -> "capture_startmode_diagnose_then_restart_room_if_reproducible"
-            "reset_or_settle_in_progress" -> "wait_${resetOrSettleRecheckSeconds}s_then_recheck_startmode_diagnose"
-            "no_controllable_human_after_start" -> "move_at_least_one_human_out_of_spectator_or_fix_slot_before_retest"
-            "spectator_human_after_start" -> "verify_affected_player_is_not_spectator_then_check_gamecommand_received"
-            "stale_or_unbound_human_after_start" -> "ask_player_to_reconnect_then_check_startmode_nocontrol_again"
-            "map_engine_not_ready_in_started_room" -> "capture_startmode_nocontrol_and_restart_the_instance_if_it_persists_beyond_map_load"
-            "hot_path_not_ready_in_started_room" -> "run_lowlatency_status_readout_summary"
-            "server_flow_ok_check_gamecommand_metrics" -> "run_lowlatency_readout_summary_advise"
-            "lobby_or_not_started" -> "start_game_then_recheck_after_first_player_operation"
-            else -> "collect_startmode_diagnose_lowlatency_status_readout"
-        }
-
-        lines += "noControl.triage.level=$level"
-        lines += "noControl.triage.primary=$primary"
-        lines += "noControl.triage.next=$next"
-        lines += "noControl.room.started=$roomStarted"
-        lines += "noControl.room.resetInProgress=$resetInProgress"
-        lines += "noControl.room.resetInProgressAgeMs=${room.gameOverResetAgeMillis()}"
-        lines += "noControl.room.recheckAfterSeconds=$resetOrSettleRecheckSeconds"
-        lines += "noControl.room.playerCount=$playerCount"
-        lines += "noControl.flow.gameOverState=${gameOverState.name}"
-        lines += "noControl.map.engineReady=$mapEngineReady"
-        lines += "noControl.flow.stateConsistency=$consistency"
-        lines += "noControl.flow.stateConsistencyReason=$consistencyReason"
-        lines += "noControl.flow.gameCommandHotPathReady=$hotPathReady"
-        lines += "noControl.room.reservedPlayerCount=$reservedPlayerCount"
-        lines += "noControl.permission.autoAdminAssignmentEffective=${StartModeRoomPermissionSupport.allowAutoAdminAssignment()}"
-        lines += "noControl.permission.autoAdminTransferOnLeaveEffective=${StartModeRoomPermissionSupport.allowAutoAdminTransferOnLeave()}"
-        lines += "noControl.players.human=$humanCount"
-        lines += "noControl.players.controllableHuman=$controllableHumanCount"
-        lines += "noControl.players.spectatorHuman=$spectatorHumanCount"
-        lines += "noControl.players.staleHuman=$staleHumanCount"
-        lines += "noControl.players.unboundHuman=$unboundHumanCount"
-        lines += noControlLowLatencySnapshot()
-        lines += StartModeGameCommandCompatibilitySupport.buildDiagnostics()
-        players.take(16).forEachIndexed { index, snapshot ->
-            lines += "noControl.player.$index=${snapshot.render()}"
-        }
-        if (players.size > 16) {
-            lines += "noControl.players.truncated=${players.size - 16}"
-        }
-        return lines
-    }
-
-    private fun noControlLowLatencySnapshot(): List<String> {
-        val prefixes = listOf(
-            "singleRoomLowLatency.testSummary.commands=",
-            "singleRoomLowLatency.testSummary.commandTypes=",
-            "singleRoomLowLatency.testSummary.frameQueue=",
-            "singleRoomLowLatency.testSummary.preTick=",
-            "singleRoomLowLatency.testSummary.bridge=",
-            "singleRoomLowLatency.testSummary.latency=",
-            "singleRoomLowLatency.testSummary.nextRound=",
-            "experience.bottleneck=",
-            "experience.action=",
-            "experience.command=",
-            "experience.reason="
-        )
-        return listOf("noControl.lowLatency.embedded=true") +
-            SingleRoomLowLatencySupport.buildTestSummary().filter { line ->
-                prefixes.any { prefix -> line.startsWith(prefix) }
-            }
-    }
-
-    private fun noControlPlayerSnapshots(): List<NoControlPlayerSnapshot> {
-        if (!HeadlessModuleManage.initHPS()) {
-            return emptyList()
-        }
-
-        val room = HeadlessModuleManage.hps.room
-        val snapshots = mutableListOf<NoControlPlayerSnapshot>()
-        room.playerManage.playerGroup.eachAll { player ->
-            snapshots += NoControlPlayerSnapshot(
-                name = sanitizeDiagnosticToken(runCatching { player.name }.getOrDefault("<unknown>")),
-                position = runCatching { player.position }.getOrDefault(-1),
-                index = runCatching { player.index }.getOrDefault(-1),
-                team = runCatching { player.team }.getOrDefault(Int.MIN_VALUE),
-                isSpectator = runCatching { StartModeLobbySupport.isSpectatorTeam(player.team) }.getOrDefault(false),
-                isAi = runCatching { player.isAi }.getOrDefault(false),
-                connectionBound = runCatching { player.con != null }.getOrDefault(false),
-                stale = runCatching { room.playerManage.isStaleHumanPlayer(player) }.getOrDefault(false),
-                survive = runCatching { player.survive }.getOrDefault(false),
-                connectIdTail = runCatching { player.connectHexID.takeLast(6) }.getOrDefault("")
-            )
-        }
-        return snapshots.sortedWith(compareBy<NoControlPlayerSnapshot> { it.position }.thenBy { it.name })
-    }
-
-    private fun sanitizeDiagnosticToken(raw: String): String {
-        return raw.replace(Regex("\\s+"), "_").take(32).ifBlank { "<blank>" }
-    }
-
-    private data class NoControlPlayerSnapshot(
-        val name: String,
-        val position: Int,
-        val index: Int,
-        val team: Int,
-        val isSpectator: Boolean,
-        val isAi: Boolean,
-        val connectionBound: Boolean,
-        val stale: Boolean,
-        val survive: Boolean,
-        val connectIdTail: String
-    ) {
-        fun render(): String {
-            return "name=$name,pos=$position,index=$index,team=$team,spectator=$isSpectator,ai=$isAi,conn=$connectionBound,stale=$stale,survive=$survive,idTail=$connectIdTail"
-        }
-    }
-
-    private fun startModeRoomStateConsistencyReason(roomStarted: Boolean, resetInProgress: Boolean): String {
-        val gameOverState = StartModeGameOverReturnSupport.currentState
-        return when {
-            resetInProgress -> "reset_in_progress"
-            roomStarted && StartModeGameOverReturnSupport.isPlaying() -> "ok"
-            !roomStarted && gameOverState == StartModeGameOverReturnSupport.GameState.LOBBY -> "ok"
-            StartModeGameOverReturnSupport.isSettling() -> "settling"
-            roomStarted && !StartModeGameOverReturnSupport.isPlaying() -> "started_not_playing"
-            !roomStarted && StartModeGameOverReturnSupport.isPlaying() -> "not_started_but_playing"
-            else -> "unexpected"
-        }
-    }
-
-    private fun startModeRoomStateConsistency(reason: String): String {
-        return when (reason) {
-            "ok", "settling", "reset_in_progress" -> "ok"
-            else -> "warn"
-        }
-    }
-
     init {
         registerCore(handler)
         registerCorex(handler)
         registerInfo(handler)
         registerStartServer(handler)
-
 
         // Test (孵化器）
         if (System.getenv("CNKD_STARTMODE_HOTLOAD_TEST_ENABLED")?.equals("true", ignoreCase = true) == true) {

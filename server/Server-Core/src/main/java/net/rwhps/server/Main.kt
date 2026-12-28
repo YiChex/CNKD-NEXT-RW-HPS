@@ -46,6 +46,7 @@ import net.rwhps.server.data.bean.BeanRelayRoomCodeConfig
 import net.rwhps.server.data.bean.BeanRelayTextAuditConfig
 import net.rwhps.server.data.bean.BeanPersistentAccessConfig
 import net.rwhps.server.data.bean.BeanRoomPermissionConfig
+import net.rwhps.server.data.bean.PureStartRelayDefaults
 import net.rwhps.server.data.bean.ServerConfigRepository
 import net.rwhps.server.data.bean.internal.BeanMainParameters
 import net.rwhps.server.data.global.ArrayData
@@ -141,45 +142,11 @@ object Main {
         }
         val pureStartMode = isPureStartMode()
         if (pureStartMode) {
-            Data.configRelay = BeanRelayConfig(
-                mainID = "CNKD-START",
-                mainServer = false,
-                upList = Data.config.autoUpList,
-                decision = net.rwhps.server.data.bean.BeanRelayDecisionConfig(
-                    enableSmartPublicRoomDispatch = false,
-                    fallbackToCoreWhenNoNodeAvailable = false,
-                    enableNodeStatusAutoRefresh = false,
-                    uplistAdvertisedMaxPlayerSize = Data.configServer.maxPlayer.coerceAtLeast(1),
-                    reserveServerListSlot = false,
-                    enableSinglePublicRoomPerIpLimit = false,
-                    recyclePublicRoomOnStartGame = false,
-                    enableRelayRoomRecycle = false
-                ),
-                monitoring = net.rwhps.server.data.bean.BeanRelayMonitoringConfig(
-                    apiEnable = false
-                ),
-                self = net.rwhps.server.data.bean.BeanRelaySelfConfig(
-                    displayName = Data.config.serverName,
-                    shortName = "CNKD",
-                    joinBaseUrl = "",
-                    shareRoomNodeCode = "",
-                    listOpenText = "支持列表开放"
-                )
-            )
-            Data.configRelayApi = BeanRelayApiConfig(
-                enableStatusPage = false,
-                enableStatusApi = false,
-                enableRoomsApi = false,
-                enableAdminApi = false,
-                roomsApiRequireWhitelist = true,
-                adminApiRequireWhitelist = true,
-                corsAllowAllOrigins = false
-            )
-            Data.configRelayRoomCode = BeanRelayRoomCodeConfig(
-                enable = false,
-                localNodeCode = ""
-            )
-            Data.configRelayTextAudit = BeanRelayTextAuditConfig(enable = false)
+            val defaults = PureStartRelayDefaults(Data.config, Data.configServer)
+            Data.configRelay = defaults.relay
+            Data.configRelayApi = defaults.api
+            Data.configRelayRoomCode = defaults.code
+            Data.configRelayTextAudit = defaults.text
         } else {
             Data.configRelay = BeanRelayConfig.stringToClass()
             Data.configRelayApi = BeanRelayApiConfig.stringToClass()
