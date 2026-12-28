@@ -16,6 +16,8 @@ pwsh -File ./server/tools/verify-engine-free.ps1
 
 [GitHub Actions](../.github/workflows/engine-free.yml) 在 Ubuntu 上执行同一脚本。它不编译整个宿主，无法验证引擎加载、实际联网或最终发行包。
 
+需要验证进程间调用开销时，可参阅 [Rust 可行性评估与复现实验](tools/rust-probe/README.md)。实验使用合成输入并独立编译，正常构建和开服无需安装 Rust。
+
 ## 完整构建与引擎测试
 
 使用 JDK 17。在本地补齐有权使用的编译依赖，放到 `Server-Core/libs/`。宿主编译需要对应版本的 `game-lib.jar` 和 `slick.jar`，引擎相关测试另用 `wasm.jar`。游戏资源及引擎字节码由开发者从获授权的同版本环境提供。需要直接开服时可从 GitHub Release 下载完整包。

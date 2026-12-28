@@ -26,11 +26,12 @@ Push-Location -LiteralPath $dir
 try {
     rustc --version
     & $java -version
-    rustc --edition=2021 -Dwarnings --test "$PSScriptRoot/worker.rs" -o $tests
+    # A relative output keeps MinGW ld from re-encoding non-ASCII checkout paths.
+    rustc --edition=2021 -Dwarnings --test "$PSScriptRoot/worker.rs" -o "tests$suffix"
     if ($LASTEXITCODE) { throw 'Rust test compilation failed' }
     & $tests
     if ($LASTEXITCODE) { throw 'Rust unit checks failed' }
-    rustc --edition=2021 -Dwarnings -O "$PSScriptRoot/worker.rs" -o $worker
+    rustc --edition=2021 -Dwarnings -O "$PSScriptRoot/worker.rs" -o "worker$suffix"
     if ($LASTEXITCODE) { throw 'Rust compilation failed' }
     & $java '-Dfile.encoding=UTF-8' -cp $compiler org.jetbrains.kotlin.cli.jvm.K2JVMCompiler -jvm-target 11 -no-stdlib -no-reflect -classpath $stdlib -d "$dir/classes" $src "$PSScriptRoot/Probe.kt"
     if ($LASTEXITCODE) { throw 'JVM compilation failed' }
