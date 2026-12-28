@@ -97,7 +97,7 @@ object Data {
     /** 服务器主版本 */
     const val SERVER_PRODUCT_NAME = "CNKD NEXT"
     const val SERVER_API_VERSION = "1.3.0"
-    const val SERVER_CORE_VERSION = "CNKD NEXT 1.1.24"
+    const val SERVER_CORE_VERSION = "CNKD NEXT 1.1.25"
 
     /** 服务器Topt密码  */
     const val TOPT_KEY = "net.rwhps.server.topt # RW-HPS Team"

@@ -22,7 +22,6 @@ import net.rwhps.server.data.bean.BeanRelayTextAuditConfig
 import net.rwhps.server.data.bean.BeanPersistentAccessConfig
 import net.rwhps.server.data.bean.BeanRoomPermissionConfig
 import net.rwhps.server.data.bean.ServerConfigRepository
-import net.rwhps.server.data.bean.internal.BeanGithubReleasesApi
 import net.rwhps.server.data.bean.RuntimeConfigCandidate
 import net.rwhps.server.data.global.Data
 import net.rwhps.server.data.global.NetStaticData
@@ -32,13 +31,10 @@ import net.rwhps.server.game.event.global.ServerStartTypeEvent
 import net.rwhps.server.game.manage.HeadlessModuleManage
 import net.rwhps.server.game.manage.IRwHpsManage
 import net.rwhps.server.game.room.RelayRoom.Companion.sendAllMsg
-import net.rwhps.server.io.output.DisableSyncByteArrayOutputStream
 import net.rwhps.server.net.NetService
 import net.rwhps.server.net.api.RelayApiSupport
 import net.rwhps.server.net.api.RelayLicenseSupport
 import net.rwhps.server.net.core.IRwHps
-import net.rwhps.server.net.manage.DownloadManage
-import net.rwhps.server.plugin.GetVersion
 import net.rwhps.server.plugin.PluginLoadData
 import net.rwhps.server.plugin.beta.UpListMain
 import net.rwhps.server.plugin.center.PluginCenter
@@ -55,15 +51,12 @@ import net.rwhps.server.plugin.internal.headless.support.StartModeReadinessSuppo
 import net.rwhps.server.plugin.internal.headless.support.StartModeRoomPermissionSupport
 import net.rwhps.server.plugin.internal.headless.support.StartModeSurrenderSupport
 import net.rwhps.server.plugin.internal.headless.support.SingleRoomLowLatencySupport
-import net.rwhps.server.struct.list.Seq
 import net.rwhps.server.util.SystemUtils
-import net.rwhps.server.util.alone.DiffUpdate
 import net.rwhps.server.util.annotations.NeedHelp
 import net.rwhps.server.util.console.tab.TabDefaultEnum
 import net.rwhps.server.util.file.FileUtils
 import net.rwhps.server.util.file.plugin.PluginManage
 import net.rwhps.server.util.game.command.CommandHandler
-import net.rwhps.server.util.inline.toGson
 import net.rwhps.server.util.log.Log
 import java.util.*
 import java.util.concurrent.atomic.AtomicInteger
@@ -328,78 +321,9 @@ class CoreCommands(handler: CommandHandler) {
         }
 
         handler.register("tryupdate", "serverCommands.tryUpdate") { _: Array<String>, log: StrCons ->
-            val jsonAll = Array<BeanGithubReleasesApi>::class.java.toGson(
-                    Data.core.http.doGet(Data.urlData.readString("Get.Core.Update.AllVersion"))
-            )
-            val nowVersion = GetVersion(Data.SERVER_API_VERSION)
-
-            val updateFunction = fun(update: List<BeanGithubReleasesApi>, beta: Boolean) {
-                val sleepUpdate = Seq<BeanGithubReleasesApi.AssetsDTO>()
-                update.reversed().forEach {
-                    it.assets!!.forEach {
-                        if ((!beta && it.name.endsWith(".last.patch")) || (beta && it.name.endsWith(".beta.patch"))) {
-                            val out = DisableSyncByteArrayOutputStream()
-                            if (!DownloadManage.addDownloadTask(DownloadManage.DownloadData(it.browserDownloadUrl, it.name, out, progressFlag = true))) {
-                                Log.error(localeUtil.getinput("err.network.noGithub"))
-                                return
-                            }
-                            it.bytes = out.toByteArray()
-                            sleepUpdate.add(it)
-                        }
-                    }
-                }
-                var old = FileUtils.getMyCoreJarStream().readAllBytes()
-
-                sleepUpdate.forEach {
-                    val new = DisableSyncByteArrayOutputStream()
-                    DiffUpdate.patch(old, it.bytes!!, new)
-                    Log.clog("Update to ${it.name}")
-                    old = new.toByteArray()
-                }
-
-                Data.core.exit {
-                    Log.clog("Use ctrl+c")
-                    FileUtils(FileUtils.getMyFilePath()).writeFileByte(old)
-                }
-            }
-
-            if (Data.config.followBetaVersion) {
-                if (nowVersion.getIfVersion("< ${jsonAll[0].tagName}")) {
-                    updateFunction(Seq<BeanGithubReleasesApi>().apply {
-                        jsonAll.forEach {
-                            if (nowVersion.getIfVersion("< ${it.tagName}")) {
-                                add(it)
-                            }
-                        }
-                    }, true)
-                    return@register
-                }
-            } else {
-                val lastVersion = jsonAll.find { !it.prerelease }!!
-                if (nowVersion.getIfVersion("< ${lastVersion.tagName}")) {
-                    if (nowVersion.formalEdition) {
-                        updateFunction(Seq<BeanGithubReleasesApi>().apply {
-                            jsonAll.forEach {
-                                if (!it.prerelease && nowVersion.getIfVersion("< ${it.tagName}")) {
-                                    add(it)
-                                }
-                            }
-                        }, false)
-                    } else {
-                        updateFunction(Seq<BeanGithubReleasesApi>().apply {
-                            jsonAll.forEach {
-                                if (GetVersion(it.tagName).getIfVersion("<= ${lastVersion.tagName}") && nowVersion.getIfVersion(
-                                            "< ${it.tagName}"
-                                    )) {
-                                    add(it)
-                                }
-                            }
-                        }, true)
-                    }
-                    return@register
-                }
-            }
-            log(localeUtil.getinput("serverCommands.tryUpdate.last"))
+            log("${Data.SERVER_CORE_VERSION} | Plugin API ${Data.SERVER_API_VERSION}")
+            log(localeUtil.getinput("serverCommands.tryUpdate.manual"))
+            log("https://github.com/YiChex/CNKD-NEXT-RW-HPS/releases/latest")
         }
     }
 
