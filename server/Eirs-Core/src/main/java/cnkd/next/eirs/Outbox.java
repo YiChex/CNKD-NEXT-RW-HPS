@@ -103,7 +103,7 @@ final class Outbox {
     }
     synchronized boolean store(Payload payload) throws IOException {
         int n = payload.observations.size() + payload.matches.size();
-        byte[] content = GSON.toJson(payload).getBytes(StandardCharsets.UTF_8);
+        byte[] content = payload.encodeNewBatch(GSON).getBytes(StandardCharsets.UTF_8);
         if (content.length > MAX_BATCH_BYTES && n > 1) {
             // The queue producer normally makes small batches. Split unusually large verdicts before first send.
             int middle = n / 2;

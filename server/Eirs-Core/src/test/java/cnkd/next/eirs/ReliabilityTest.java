@@ -33,6 +33,65 @@ class ReliabilityTest {
         result.addProperty("skipped",0);
         return result;
     }
+    private static Payload.Observation sessionEvent(String type, String id, String sid, String quality) {
+        Payload.Observation event = new Payload.Observation();
+        event.eventType = type;
+        event.connectHexId = id;
+        event.sessionId = sid;
+        event.identityQuality = quality;
+        event.name = "same";
+        return event;
+    }
+    private static Payload mixedSessions(Payload p) {
+        p.observations.add(sessionEvent("join", "AB", "s1", "weak"));
+        p.observations.add(sessionEvent("join", "CD", "s2", "strong"));
+        p.observations.add(sessionEvent("leave", "CD", "s2", "strong"));
+        p.observations.add(sessionEvent("leave", "AB", "s3", "strong"));
+        p.observations.add(sessionEvent("leave", "CD", "s1", "strong"));
+        p.observations.add(sessionEvent("join", "AB", "s1", "strong"));
+        p.observations.add(sessionEvent("leave", "ab", "s1", "strong"));
+        p.observations.add(sessionEvent("leave", "AB", null, "weak"));
+        p.observations.add(sessionEvent("leave", "AB", "s4", "strong"));
+        p.observations.add(sessionEvent("join", "AB", "s4", "weak"));
+        p.observations.add(sessionEvent("leave", "AB", "s4", "invalid"));
+        return p;
+    }
+    @Test void onlySameSessionEventsInheritWeakJoinsAndOldWireBytesAreUntouched() throws Exception {
+        Payload p = mixedSessions(make());
+        JsonObject expected = Wire.GSON.toJsonTree(p).getAsJsonObject();
+        expected.getAsJsonArray("observations").get(5).getAsJsonObject().addProperty("identityQuality","weak");
+        expected.getAsJsonArray("observations").get(6).getAsJsonObject().addProperty("identityQuality","weak");
+        String original = Wire.GSON.toJson(p);
+        assertTrue(outbox.store(p));
+        assertEquals(original,Wire.GSON.toJson(p));
+        Outbox.Batch fresh = outbox.next();
+        assertEquals(expected,fresh.data);
+        assertEquals(fresh.raw,new Outbox(dir,"demo",config,health).next().raw);
+
+        Path old = Files.createDirectories(dir.resolve("old"));
+        Files.writeString(old.resolve("buffer-sessions.jsonl"),original+"\n");
+        Outbox migrated = new Outbox(dir.resolve("other"),"demo",config,health);
+        migrated.importLegacy(old);
+        assertEquals(original,migrated.next().raw);
+    }
+    @Test void aJoinInAnotherPartOfAnOversizeBatchDoesNotChangeLeaveQuality() throws Exception {
+        Payload p = make();
+        var join = sessionEvent("join","AB","sid","weak");
+        var leave = sessionEvent("leave","AB","sid","strong");
+        join.name = leave.name = "n".repeat(500000);
+        p.observations.add(join);
+        p.observations.add(leave);
+        assertTrue(outbox.store(p));
+        assertEquals(2,outbox.size());
+        for (int i=0; i<2; i++) {
+            Outbox.Batch piece = outbox.next();
+            var row = piece.data.getAsJsonArray("observations").get(0).getAsJsonObject();
+            assertEquals("join".equals(Wire.string(row,"eventType")) ? "weak" : "strong",Wire.string(row,"identityQuality"));
+            JsonObject ok = reply(Wire.string(piece.data,"batchId"));
+            ok.addProperty("received",1);
+            outbox.acknowledge(piece,BatchAck.verify(piece.data,ok));
+        }
+    }
     @Test void closeWakesLingerAndRecoversSameBytes() throws Exception {
         config.lingerMs = 30000;
         BatchWriter writer = new BatchWriter(config,outbox,this::make,health);
