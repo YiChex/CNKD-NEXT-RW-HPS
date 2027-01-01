@@ -54,9 +54,12 @@ final class EirsClient {
     }
 
     static String fingerprint(String input) {
+        return fingerprint(input.getBytes(StandardCharsets.UTF_8));
+    }
+    static String fingerprint(byte[] input) {
         try {
             StringBuilder text = new StringBuilder();
-            for (byte b : MessageDigest.getInstance("SHA-256").digest(input.getBytes(StandardCharsets.UTF_8)))
+            for (byte b : MessageDigest.getInstance("SHA-256").digest(input))
                 text.append(String.format(Locale.ROOT,"%02x", b & 255));
             return text.toString();
         } catch (java.security.NoSuchAlgorithmException unavailable) {

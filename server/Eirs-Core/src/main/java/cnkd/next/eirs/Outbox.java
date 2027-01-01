@@ -34,6 +34,13 @@ final class Outbox {
             // A malformed JSON string is a record error, unlike a read error on disk.
             try { this.data = parse(raw); }
             catch (IOException invalid) { throw new IllegalArgumentException("Malformed batch",invalid); }
+            // Some earlier plugins sent only one of the two streams. The API
+            // treats an omitted stream as empty. Keep the actual wire bytes intact.
+            if (file == null || file.getFileName().toString().contains("-legacy-")) {
+                require(data.has("observations") || data.has("matches"));
+                if (!data.has("observations")) data.add("observations", new JsonArray());
+                if (!data.has("matches")) data.add("matches", new JsonArray());
+            }
             int idSize = string(data, "batchId").length();
             require(idSize >= 8 && idSize <= 64 && data.getAsJsonArray("observations") != null
                 && data.getAsJsonArray("matches") != null);
@@ -186,41 +193,39 @@ final class Outbox {
         update();
     }
 
-    // Old daily files are never rewritten. A durable per-file cursor survives interrupted migrations.
+    // Original daily files are never rewritten. Old numeric offsets cannot
+    // establish which bodies remain after returning to the independent plugin.
     boolean importLegacy(Path buffer) throws IOException {
         if (!Files.isDirectory(buffer)) return true;
-        Path markers = root.resolve("imported");
+        LegacyLedger imported = new LegacyLedger(root.resolve("imported"));
         try (DirectoryStream<Path> paths = Files.newDirectoryStream(buffer,"buffer-*.jsonl")) {
             for (Path path : paths) {
                 if (Thread.currentThread().isInterrupted()) return false;
-                Path cursor = markers.resolve(path.getFileName()+".offset");
-                long skip = Files.exists(cursor) ? Long.parseLong(Files.readString(cursor)) : 0;
-                long i = 0;
                 // Read byte-preserving lines, then decode UTF-8 separately. A bad
                 // line in a legacy daily file must not strand all later batches.
                 try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.ISO_8859_1)) {
                     String line;
                     while ((line = reader.readLine()) != null) {
-                        if (++i <= skip) continue;
                         if (Thread.currentThread().isInterrupted()) return false;
                         byte[] body = line.getBytes(StandardCharsets.ISO_8859_1);
+                        String fingerprint = EirsClient.fingerprint(body);
+                        if (imported.contains(fingerprint)) continue;
                         Batch batch;
-                        String raw;
                         try {
-                            raw = StandardCharsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(body)).toString();
+                            String raw = StandardCharsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(body)).toString();
                             batch = new Batch(null, raw);
                             require(serverId.equals(string(batch.data, "serverId")));
                         } catch (RuntimeException | IOException invalid) {
                             legacySkipped++;
                             health.problem("旧缓存需人工复核");
                             // The original file is never removed. Do not count a bad line again on every retry.
-                            Filesafe.replace(cursor,Long.toString(i).getBytes(StandardCharsets.UTF_8));
+                            imported.record(fingerprint);
                             continue;
                         }
                         long at = batch.sentAt();
-                        String name = at + "-legacy-" + EirsClient.fingerprint(raw) + ".json";
+                        String name = at + "-legacy-" + fingerprint + ".json";
                         if (!append(name,body,body.length > MAX_BATCH_BYTES)) return false;
-                        Filesafe.replace(cursor,Long.toString(i).getBytes(StandardCharsets.UTF_8));
+                        imported.record(fingerprint);
                     }
                 }
             }

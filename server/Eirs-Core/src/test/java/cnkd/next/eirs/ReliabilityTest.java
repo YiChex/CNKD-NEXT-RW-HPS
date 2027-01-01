@@ -104,6 +104,40 @@ class ReliabilityTest {
         assertThrows(IllegalArgumentException.class,()->BatchAck.verify(data,ack));
     }
 
+    @Test void interruptedLegacyMarkerResumesFromDurablePayload() throws Exception {
+        Path buffer = Files.createDirectories(dir.resolve("buffer"));
+        Payload p = pair();
+        String raw = Wire.GSON.toJson(p);
+        String id = EirsClient.fingerprint(raw);
+        Files.writeString(buffer.resolve("buffer-01.jsonl"),raw+"\n");
+        assertTrue(outbox.importLegacy(buffer));
+        Path marker = dir.resolve("imported/"+id.substring(0,2)+".seen");
+        // Crash after pending file became durable, halfway through the ledger write.
+        Files.writeString(marker,id.substring(0,15));
+        outbox = new Outbox(dir,"demo",config,health);
+        assertTrue(outbox.importLegacy(buffer));
+        assertEquals(1,outbox.size());
+        confirmPair(p);
+        outbox = new Outbox(dir,"demo",config,health);
+        assertTrue(outbox.importLegacy(buffer));
+        assertNull(outbox.next());
+    }
+
+    @Test void largeLegacyMarkerSetChecksTailBeforeReimport() throws Exception {
+        Path markers=Files.createDirectories(dir.resolve("imported"));
+        String prefix="aa";
+        StringBuilder entries=new StringBuilder();
+        for (int i=0; i<=32768; i++) entries.append(prefix).append(String.format("%062x",i)).append('\n');
+        Files.writeString(markers.resolve(prefix+".seen"),entries.toString());
+        LegacyLedger ledger=new LegacyLedger(markers);
+        assertTrue(ledger.contains(prefix+String.format("%062x",32768)));
+        assertTrue(ledger.contains(prefix+String.format("%062x",1)));
+        String newId=prefix+String.format("%062x",40000);
+        assertFalse(ledger.contains(newId));
+        ledger.record(newId);
+        assertTrue(ledger.contains(newId));
+    }
+
     @Test void legacyMigrationKeepsOriginalAndDoesNotReimport() throws Exception {
         Payload p = make(); p.observations.add(new Payload.Observation()); p.observations.add(new Payload.Observation());
         String line = Wire.GSON.toJson(p);
@@ -120,6 +154,88 @@ class ReliabilityTest {
         assertEquals(line+"\n",Files.readString(buffer.resolve("buffer-01.jsonl")));
         assertTrue(Files.isRegularFile(buffer.resolve("failed/buffer-02.jsonl")));
     }
+    private Payload pair() {
+        Payload p = make();
+        p.observations.add(new Payload.Observation());
+        p.observations.add(new Payload.Observation());
+        return p;
+    }
+    private void confirmPair(Payload p) throws IOException {
+        Outbox.Batch b = outbox.next();
+        assertNotNull(b);
+        assertEquals(p.batchId, Wire.string(b.data,"batchId"));
+        outbox.acknowledge(b, BatchAck.verify(b.data,reply(p.batchId)));
+    }
+
+    @Test void rewritingDailyLegacyFileDoesNotHideNewBatchesOrRequeueOldOnes() throws Exception {
+        Path buffer = Files.createDirectories(dir.resolve("buffer"));
+        Path file = buffer.resolve("buffer-day.jsonl");
+        Payload first=pair(), retained=pair(), replacement=pair(), last=pair();
+        String a=Wire.GSON.toJson(first), b=Wire.GSON.toJson(retained);
+        Files.writeString(file,a+"\n"+b+"\n");
+        assertTrue(outbox.importLegacy(buffer));
+        assertEquals(2,outbox.size());
+        for (int i=0; i<2; i++) {
+            Outbox.Batch next=outbox.next();
+            outbox.acknowledge(next,BatchAck.verify(next.data,reply(Wire.string(next.data,"batchId"))));
+        }
+        // After a temporary return to the plugin the prefix is removed. A new batch
+        // occupies the old line number, leaving the total number of lines unchanged.
+        String changed=b+"\n"+Wire.GSON.toJson(replacement)+"\n";
+        Files.writeString(file,changed);
+        outbox=new Outbox(dir,"demo",config,health);
+        assertTrue(outbox.importLegacy(buffer));
+        assertEquals(1,outbox.size());
+        confirmPair(replacement);
+        assertEquals(changed,Files.readString(file));
+
+        Files.delete(file);
+        Files.writeString(file,Wire.GSON.toJson(last)+"\n");
+        assertTrue(outbox.importLegacy(buffer));
+        confirmPair(last);
+        Files.writeString(file,b+"\n"+a+"\n");
+        assertTrue(outbox.importLegacy(buffer));
+        assertNull(outbox.next());
+    }
+
+    @Test void obsoleteOffsetDoesNotSilentlySkipReplacementAndMissingStreamPreservesWire() throws Exception {
+        Path buffer=Files.createDirectories(dir.resolve("buffer"));
+        Path legacy=buffer.resolve("buffer-test.jsonl");
+        Files.writeString(Files.createDirectories(dir.resolve("imported")).resolve("buffer-test.jsonl.offset"),"2");
+        Payload p=pair();
+        JsonObject original=Wire.parse(Wire.GSON.toJson(p));
+        original.remove("matches");
+        String line=Wire.GSON.toJson(original);
+        Files.writeString(legacy,line+"\n");
+        assertTrue(outbox.importLegacy(buffer));
+        assertEquals(1,outbox.size());
+        outbox=new Outbox(dir,"demo",config,health);
+        Outbox.Batch batch=outbox.next();
+        assertEquals(line,batch.raw);
+        assertEquals(0,batch.data.getAsJsonArray("matches").size());
+        confirmPair(p);
+        assertTrue(outbox.importLegacy(buffer));
+        assertNull(outbox.next());
+    }
+
+    @Test void repeatedLegacyBatchAcrossFilesAndRepairedInvalidLine() throws Exception {
+        Path buffer=Files.createDirectories(dir.resolve("buffer"));
+        Path file=buffer.resolve("buffer-test.jsonl");
+        Payload p=pair(),fixed=pair();
+        String line=Wire.GSON.toJson(p);
+        Files.writeString(file,"{broken\n"+line+"\n");
+        assertTrue(outbox.importLegacy(buffer));
+        confirmPair(p);
+        Files.writeString(buffer.resolve("buffer-new.jsonl"),line+"\n");
+        Files.writeString(file,Wire.GSON.toJson(fixed)+"\n"+line+"\n");
+        outbox=new Outbox(dir,"demo",config,health);
+        assertTrue(outbox.importLegacy(buffer));
+        assertEquals(1,outbox.size());
+        confirmPair(fixed);
+        assertNull(outbox.next());
+        assertEquals(1,notices.size());
+    }
+
     @Test void malformedPendingDoesNotBlockOrReplaceEarlierReview() throws Exception {
         Path bad = dir.resolve("pending/0-incomplete.json");
         Files.writeString(bad,"{\"batchId\":");
