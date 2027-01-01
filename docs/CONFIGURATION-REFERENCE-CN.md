@@ -249,4 +249,6 @@ lowlatency apply off
 
 ## 11. 插件独立配置
 
-公开附件预装 `identity.reporter` 1.1.0。实例首次启动后检查 `data/plugins/data/identity.reporter/config.json`。上传、自动注册、封禁同步及应用到引擎的设置分别由 `uploadEnabled`、`autoRegister`、`banSyncEnabled`、`banApplyToEngine` 控制。插件私有配置与身份随实例备份，插件 JAR 与对应批准锁一起更新。 [EIRS 启动与排查](DEPLOYMENT-GUIDE-CN.md#eirs-是否已启用)
+新版源码的 `runtimeMode` 可选 `auto`、`external`、`off`、`observe` 和 `builtin`。沿用原实例的配置文件，默认先检查是否存在独立插件。首次启动前如需关闭 EIRS，请按[内置模块说明](../server/docs/EIRS-CN.md)设置开关。修改后重启并运行 `eirs status` 核实。
+
+2.3.2 公开附件预装 `identity.reporter` 1.1.0。实例首次启动后检查 `data/plugins/data/identity.reporter/config.json`。上传、自动注册、封禁同步及应用到引擎的设置分别由 `uploadEnabled`、`autoRegister`、`banSyncEnabled`、`banApplyToEngine` 控制。插件私有配置与身份随实例备份，插件 JAR 与对应批准锁一起更新。 [EIRS 启动与排查](DEPLOYMENT-GUIDE-CN.md#eirs-是否已启用)

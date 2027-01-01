@@ -38,6 +38,9 @@ class PluginsLoad {
 
         val discovery = discoverCandidates(fileList)
         val candidates = discovery.candidates
+        net.rwhps.server.eirs.EirsRuntime.select(candidates.any {
+            it.pluginInfo.internalName.equals("identity.reporter", ignoreCase = true)
+        })
         val authorization = if (PluginRuntimeSettings.isDevelopment()) {
             Log.warn(
                 "[PluginRuntime] DEVELOPMENT mode is enabled for '${pluginDirectory.path}'; " +
@@ -78,6 +81,9 @@ class PluginsLoad {
                 PluginDiagnostics.record(file.name, "fingerprint", fingerprintError)
                 continue
             }
+
+            if (pluginInfo.internalName.equals("identity.reporter", ignoreCase = true) &&
+                net.rwhps.server.eirs.EirsRuntime.skipReporter()) continue
 
             var zip: AbstractDecoder? = null
             try {

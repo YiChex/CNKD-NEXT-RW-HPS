@@ -449,7 +449,20 @@ function Write-BundledPlugins {
 
     $pluginsRoot = Join-Path $PackageRoot "data\plugins"
     New-Item -ItemType Directory -Path $pluginsRoot -Force | Out-Null
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
     foreach ($archive in $archives) {
+        $zip = [System.IO.Compression.ZipFile]::OpenRead($archive.FullName)
+        try {
+            $entry = $zip.GetEntry("plugin.json")
+            if ($null -ne $entry) {
+                $reader = [System.IO.StreamReader]::new($entry.Open())
+                try { $descriptor = $reader.ReadToEnd() | ConvertFrom-Json }
+                finally { $reader.Dispose() }
+                if ($descriptor.internalName -ieq "identity.reporter") {
+                    throw "EIRS is built in. Remove identity.reporter from BundlePluginDirectory."
+                }
+            }
+        } finally { $zip.Dispose() }
         Copy-Item -LiteralPath $archive.FullName -Destination (Join-Path $pluginsRoot $archive.Name) -Force
     }
 

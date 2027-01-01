@@ -14,6 +14,7 @@ import net.rwhps.server.data.global.Data
 import net.rwhps.server.data.global.Data.LINE_SEPARATOR
 import net.rwhps.server.data.global.NetStaticData
 import net.rwhps.server.func.StrCons
+import net.rwhps.server.eirs.EirsRuntime
 import net.rwhps.server.game.event.game.PlayerBanEvent
 import net.rwhps.server.game.event.game.PlayerIpBanEvent
 import net.rwhps.server.game.event.game.PlayerIpUnBanEvent
@@ -215,9 +216,12 @@ internal class ServerCommands(handler: CommandHandler) {
             }
 
         }
+        handler.register("eirs", "[status/sync] [detail]", "serverCommands.eirs") { args: Array<String>, log: StrCons ->
+            log(EirsRuntime.command(args))
+        }
         handler.register("clearbanall", "serverCommands.clearbanall") { _: Array<String>?, log: StrCons ->
             Data.core.admin.clearBans()
-            log("Cleared all ban records.")
+            log("已清空本地名单。EIRS 云端限制独立生效。")
         }
         handler.register("ban", "<$PlayerPositionNoAI>", "serverCommands.ban") { arg: Array<String>, log: StrCons ->
             TabCompleterProcess.playerPosition(arg[0], log)?.let { player ->
@@ -248,7 +252,9 @@ internal class ServerCommands(handler: CommandHandler) {
                         admin.unbanIp24(key)
                     }
                 }
-                log(if (removed) "Removed the selected ban record." else "No matching runtime record; persistent record removal was requested.")
+                log(if (removed) "已解除所选本地记录。" else "本地运行名单未命中，已请求移除持久记录。")
+                if (kind == "ip" && EirsRuntime.cloudDenied(identity)) log("该地址仍受 EIRS 云端规则限制。")
+                if (kind == "subnet") log("EIRS 云端网段规则需在主站单独撤销。")
                 return@register
             }
             if (arg.size > 1) {
@@ -262,17 +268,18 @@ internal class ServerCommands(handler: CommandHandler) {
                 log("Removed UUID ban. IP/subnet bans, if any, must be removed separately.")
             } else if (admin.bannedIPs.contains(raw)) {
                 admin.unbanIp(raw)
-                log("Removed IP ban.")
+                log(if (EirsRuntime.cloudDenied(raw)) "本地已解除，EIRS 云端仍限制该地址。" else "已解除本地 IP 限制。")
             } else if (admin.bannedIP24.contains(raw)) {
                 admin.unbanIp24(raw)
-                log("Removed subnet ban.")
+                log("已解除本地网段限制。EIRS 云端规则独立生效。")
             } else {
                 TabCompleterProcess.playerPosition(raw, log)?.let { player ->
                     admin.unbanUuid(player.connectHexID)
                     player.con?.coverConnect()?.ip?.let(admin::unbanIp)
                     GameEngine.data.eventManage.fire(PlayerIpUnBanEvent(gameModule, player))
                     GameEngine.data.eventManage.fire(PlayerUnBanEvent(gameModule, player))
-                    log("Removed online player's UUID/IP bans.")
+                    log("已请求解除该玩家的本地 UUID/IP 限制。")
+                    if (player.con?.coverConnect()?.ip?.let(EirsRuntime::cloudDenied) == true) log("仍受 EIRS 云端规则限制。")
                 }
             }
         }

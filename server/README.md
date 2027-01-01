@@ -8,7 +8,7 @@
 
 **插件入口** · [最小 Java/Kotlin 示例](https://github.com/YiChex/cnkd-next-plugin-examples) · [EIRS](https://github.com/YiChex/cnkd-plugin-identity-reporter/releases/latest) · [战报](https://github.com/YiChex/cnkd-match-analytics/releases/latest) · [称号与颜色](https://github.com/YiChex/cnkd-next-single-room-titles/releases/latest)
 
-标准包预装 EIRS，可搭配战报采集插件。称号插件需要提供 `player-presentation` 的配套宿主，即使两个构建的 SDK 都标为 1.3.0，也应按插件目录核对能力。 [兼容性与安装](../docs/PLUGINS-CN.md)
+当前源码在单房间 `start` 模式下内置 EIRS。请阅读[模式选择、关闭与回退](docs/EIRS-CN.md)。2.3.2 发行包预装独立插件，两种方式都可以搭配战报采集插件。称号插件需要提供 `player-presentation` 的配套宿主，即使两个构建的 SDK 都标为 1.3.0，也应按插件目录核对能力。 [兼容性与安装](../docs/PLUGINS-CN.md)
 
 服务端源码沿用 RW-HPS 的 **GNU AGPL v3**，保留原作者 Dr.（deng-rui）和上游贡献者署名。第三方依赖和游戏资源各按其原有许可分发。 [服务端许可证](LICENSE) · [上游许可证](https://github.com/RW-HPS/RW-HPS/blob/master/LICENSE)
 

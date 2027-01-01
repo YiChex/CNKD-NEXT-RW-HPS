@@ -12,6 +12,7 @@ package net.rwhps.server.game
 import net.rwhps.server.core.thread.CallTimeTask
 import net.rwhps.server.core.thread.Threads
 import net.rwhps.server.data.global.Data
+import net.rwhps.server.eirs.EirsRuntime
 import net.rwhps.server.game.event.core.EventListenerHost
 import net.rwhps.server.game.event.game.*
 import net.rwhps.server.game.room.ServerRoom
@@ -99,6 +100,7 @@ class Event: EventListenerHost {
             return
         }
 
+        EirsRuntime.joined(player, reconnectRecovered)
         StartModeLobbySupport.onPlayerJoin(player)
 
         if (reconnectRecovered) {
@@ -138,6 +140,7 @@ class Event: EventListenerHost {
     @EventListenerHandler
     fun registerPlayerLeaveEvent(playerLeaveEvent: PlayerLeaveEvent) {
         val player = playerLeaveEvent.player
+        EirsRuntime.left(player)
         StartModeLobbySupport.onPlayerLeave(player)
         // 投降投票状态与玩家离开强相关（清理其投票键、重新评估队伍投降资格），
         // 与排位无关，因此在排位剥离后必须继续调用。
@@ -203,6 +206,7 @@ class Event: EventListenerHost {
         }
 
         StartModeGameOptionSupport.applyConfiguredStartPlayerDefaults(serverGameStartEvent.gameModule)
+        EirsRuntime.started(serverGameStartEvent.gameModule)
 
         if (Data.configServer.saveRePlayFile) {
             serverGameStartEvent.gameModule.room.playerData = Seq<Map<String, Any>>().apply {
@@ -221,6 +225,7 @@ class Event: EventListenerHost {
 
     @EventListenerHandler
     fun registerGameOverEvent(serverGameOverEvent: ServerGameOverEvent) {
+        EirsRuntime.finished(serverGameOverEvent.gameOverData)
         serverGameOverEvent.gameModule.room.playerData?.let { playerData ->
             CompressionEncoderUtils.zipStream().apply {
                 playerData.eachAll {

@@ -204,6 +204,10 @@ tasks.register<Sync>("prepareStartModeDeployDir") {
     runtimeDataDirectories.forEach { directoryName ->
         from(runtimeDataRoot.resolve(directoryName)) {
             into("data/$directoryName")
+            if (directoryName == "plugins") {
+                // Never distribute an instance's credentials, journal or snapshots.
+                exclude("data/**")
+            }
             if (directoryName == "maps" || directoryName == "mods") {
                 exclude("**/*")
             }
@@ -222,6 +226,7 @@ tasks.register<Sync>("prepareStartModeDeployDir") {
         }
     }
 
+    from(rootProject.file("docs/EIRS-CN.md")) { into(".") }
     from(rootProject.file("docs/CNKD-NEXT-USER-GUIDE-CN.md")) {
         into(".")
     }
@@ -231,6 +236,22 @@ tasks.register<Sync>("prepareStartModeDeployDir") {
         val dataDir = File(deployRoot, "data")
         val libsDir = File(dataDir, "libs").apply { mkdirs() }
         val pluginsDir = File(dataDir, "plugins")
+        ZipFile(File(deployRoot, "Server-All.jar")).use { jar ->
+            check(jar.getEntry("cnkd/next/eirs/EirsEngine.class") != null &&
+                jar.getEntry("net/rwhps/server/eirs/EirsRuntime.class") != null) { "EIRS classes missing from NEXT" }
+        }
+        pluginsDir.listFiles().orEmpty().filter {
+            it.isFile && it.extension.lowercase() in setOf("jar","zip")
+        }.forEach { archive ->
+            ZipFile(archive).use { zip ->
+                val entry = zip.getEntry("plugin.json") ?: return@use
+                val descriptor = zip.getInputStream(entry).bufferedReader().use { it.readText() }
+                val metadata = groovy.json.JsonSlurper().parseText(descriptor) as Map<*, *>
+                check(!metadata["internalName"].toString().equals("identity.reporter", true)) {
+                    "EIRS is built in. Remove the external identity.reporter from the new distribution."
+                }
+            }
+        }
         val hasJavaScriptPlugins = pluginsDir.hasJavaScriptPluginArchives()
 
         runtimeDataDirectories.forEach { folderName ->

@@ -12,6 +12,7 @@
  */
 dependencies {
     api(project(":Server-Plugin-API"))
+    implementation(project(":Eirs-Core"))
     api("org.jetbrains.kotlin:kotlin-stdlib:${Versions.kotlinVersion}")
     api("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.8.1")
 

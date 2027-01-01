@@ -216,6 +216,7 @@ object Main {
         }
 
         /* 加载Plugin */
+        if (pureStartMode) net.rwhps.server.eirs.EirsRuntime.prepare(PluginRuntimeSettings.pluginDirectory().toPath())
         LoadLogUtils.loadStatusLog("server.load.plugin") {
             init(PluginRuntimeSettings.pluginDirectoryUtils(true))
             LoadCoreCustomPlugin()
@@ -229,6 +230,7 @@ object Main {
             PluginManage.addGlobalEventManage(EventGlobal())
             runRegisterGlobalEvents()
         }
+        if (pureStartMode) net.rwhps.server.eirs.EirsRuntime.start()
 
 
         LoadLogUtils.loadStatusLog("server.load.plugin.command") {

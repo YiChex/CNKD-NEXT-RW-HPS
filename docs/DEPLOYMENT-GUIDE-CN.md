@@ -303,6 +303,8 @@ V2 插件日志使用 `pluginLogging.consoleLevel` 和 `pluginLogging.fileLevel`
 
 ### EIRS 是否已启用
 
+从当前源码构建的单房间服务端已内置 EIRS。新安装无需再放置独立身份插件。升级已有实例时，默认 `auto` 发现原插件会继续使用它。建议先用 `observe` 核对回执，再切换 `builtin`。执行 `eirs status detail` 查看实际通道与版本。[内置 EIRS 配置、验证和回退](../server/docs/EIRS-CN.md)
+
 2.3.2 ZIP 预装 EIRS。用 `plugins identity.reporter` 查看版本与 `ACTIVE`，用 `plugins diagnose identity.reporter` 排查批准锁或加载问题。`ACTIVE` 表示插件已启用，云端注册、上报与封禁同步需另看插件日志和配置。
 
 EIRS 首次启动可生成 `data/plugins/data/identity.reporter/config.json` 并使用默认服务。只做本地测试或希望禁用外联时，可在该插件私有配置中将 `uploadEnabled`、`autoRegister`、`banSyncEnabled`、`banApplyToEngine` 都设为 `false`，再重启。UPLIST 是独立设置。

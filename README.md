@@ -33,7 +33,7 @@
 | 插件 | 用途 | 源码与下载 |
 | --- | --- | --- |
 | 最小插件示例 | 用一个 `.hello` 指令学会构建、安装和审批，另附 Java/Kotlin 模板 | [源码](https://github.com/YiChex/cnkd-next-plugin-examples) · [下载](https://github.com/YiChex/cnkd-next-plugin-examples/releases/latest) |
-| EIRS | 玩家身份上报与封禁同步，标准服务端包已预装现代适配器 | [源码](https://github.com/YiChex/cnkd-plugin-identity-reporter) · [下载](https://github.com/YiChex/cnkd-plugin-identity-reporter/releases/latest) |
+| EIRS | 新源码已内置，[配置与切换](server/docs/EIRS-CN.md)。2.3.2 ZIP 仍使用独立插件 | [源码](https://github.com/YiChex/cnkd-plugin-identity-reporter) · [下载](https://github.com/YiChex/cnkd-plugin-identity-reporter/releases/latest) |
 | 战报与数据采集 | 对局结算数据采集，提供独立报告服务 | [源码](https://github.com/YiChex/cnkd-match-analytics) · [下载](https://github.com/YiChex/cnkd-match-analytics/releases/latest) |
 | 称号与颜色 | 战役室昵称、称号、名单与聊天配色，需要同版 Release 的外观宿主 | [源码](https://github.com/YiChex/cnkd-next-single-room-titles) · [下载](https://github.com/YiChex/cnkd-next-single-room-titles/releases/latest) |
 
@@ -85,7 +85,7 @@
 | 单房间低延迟快路径 | 开启，诊断采样默认关闭 |
 | 公共列表 | 默认关闭 `common.autoUpList=false` |
 | 远程管理 | Web 与 RCON 的独立监听端口默认均为 `0` |
-| 插件 | 随包提供 EIRS `identity.reporter` 1.1.0 与批准锁。SDK 为 1.3.0 |
+| 2.3.2 插件 | 随包提供 EIRS `identity.reporter` 1.1.0 与批准锁。SDK 为 1.3.0 |
 
 ## 主要能力
 

@@ -78,6 +78,10 @@ object StatisticsBridge {
         }
         sequence++;records.add(record);bytes+=size
     }
+    // Read-only correlation. Does not open a statistics consumer or acknowledge any records.
+    @Synchronized internal fun activeMatchId(module: AbstractGameModule): String? =
+        match?.takeIf { !it.terminal && it.module === module }?.id
+
     @Synchronized fun prepare(module: AbstractGameModule) {
         if(!enabled)return
         match?.takeIf{!it.terminal}?.let { finish(it.module,"SUPERSEDED_START") }

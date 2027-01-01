@@ -129,6 +129,7 @@ class Application {
             return
         }
         net.rwhps.server.analytics.StatisticsBridge.shutdown()
+        net.rwhps.server.eirs.EirsRuntime.close()
         runSavePool()
         Threads.dataAutoSave.toList().forEachIndexed { index, task ->
             try {

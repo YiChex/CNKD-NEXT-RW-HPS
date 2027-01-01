@@ -74,7 +74,9 @@ class EventGlobal: EventListenerHost {
 
     @EventListenerHandler
     fun registerNetConnectNewEvent(netConnectNewEvent: NetConnectNewEvent) {
-        if (Data.core.admin.isIpBanned(netConnectNewEvent.connectionAgreement.ip, netConnectNewEvent.connectionAgreement.ipLong24)) {
+        val address = netConnectNewEvent.connectionAgreement
+        val local = Data.core.admin.isIpBanned(address.ip, address.ipLong24)
+        if (net.rwhps.server.eirs.EirsRuntime.denied(local, address.ip, address.ipLong24)) {
             netConnectNewEvent.result = true
         }
     }
