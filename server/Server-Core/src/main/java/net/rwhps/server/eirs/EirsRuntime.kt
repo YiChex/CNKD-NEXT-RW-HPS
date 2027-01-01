@@ -9,6 +9,8 @@ import net.rwhps.server.data.global.Data
 import net.rwhps.server.game.event.game.ServerGameOverEvent.GameOverData
 import net.rwhps.server.game.headless.core.AbstractGameModule
 import net.rwhps.server.game.player.PlayerHess
+import net.rwhps.server.plugin.PluginRuntimeState
+import net.rwhps.server.util.file.plugin.PluginManage
 import net.rwhps.server.util.inline.coverConnect
 import net.rwhps.server.util.log.Log
 import java.nio.file.Path
@@ -75,12 +77,44 @@ internal object EirsRuntime {
 
     fun cloudDenied(ip: String): Boolean = engine?.cloudDenied(ip) == true
     fun command(args: Array<String>): String {
-        val current = engine ?: return "EIRS $state"
-        return when (args.joinToString(" ").lowercase()) {
+        val action = args.joinToString(" ").lowercase()
+        val current = engine
+        if (current == null) {
+            if (config?.runtimeMode != "external") return "EIRS $state"
+            // Discovering an archive selects the owner. Only the plugin manager
+            // knows whether that owner was actually loaded and started.
+            var phase: PluginRuntimeState? = null
+            PluginManage.run { plugin ->
+                if (plugin.internalName.equals("identity.reporter", ignoreCase = true)) phase = plugin.state
+            }
+            return externalStatus(hasExternal, phase, action)
+        }
+        return when (action) {
             "", "status" -> current.status(false)
             "status detail" -> current.status(true)
             "sync" -> current.requestSync()
-            else -> "eirs status | eirs status detail | eirs sync"
+            else -> usage
+        }
+    }
+
+    private const val usage = "eirs status | eirs status detail | eirs sync"
+
+    internal fun externalStatus(detected: Boolean, phase: PluginRuntimeState?, action: String): String {
+        val label = when (phase) {
+            null -> if (detected) "已发现外置插件，但未加载" else "外置插件缺失"
+            PluginRuntimeState.LOADED, PluginRuntimeState.ENABLED -> "外置插件初始化中"
+            PluginRuntimeState.ACTIVE -> "外置插件运行中，名单同步情况请查插件"
+            PluginRuntimeState.FAILED -> "外置插件运行失败"
+            PluginRuntimeState.DISABLING -> "外置插件正在停止"
+            PluginRuntimeState.DISABLED -> "外置插件已停止"
+        }
+        val command = if (phase == null) "plugins diagnose" else "plugins identity.reporter"
+        val summary = "EIRS external $label"
+        return when (action) {
+            "", "status" -> if (phase == PluginRuntimeState.ACTIVE) summary else "$summary。可运行 $command"
+            "status detail" -> "$summary。内置模块未接管。可运行 $command"
+            "sync" -> "$summary。未发起内置同步。可运行 $command"
+            else -> usage
         }
     }
 

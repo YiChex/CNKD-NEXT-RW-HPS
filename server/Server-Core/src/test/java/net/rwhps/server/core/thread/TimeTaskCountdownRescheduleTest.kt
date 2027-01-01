@@ -7,7 +7,6 @@
 
 package net.rwhps.server.core.thread
 
-import net.rwhps.timetask.task.TimeTaskManage
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -19,7 +18,6 @@ import java.util.concurrent.atomic.AtomicInteger
 internal class TimeTaskCountdownRescheduleTest {
     @Test
     fun countdownCanReplaceItselfWithTheSameJobKey() {
-        val scheduler = TimeTaskManage()
         val callbacks = AtomicInteger(0)
         val completed = CountDownLatch(2)
         lateinit var callback: Runnable
@@ -28,38 +26,40 @@ internal class TimeTaskCountdownRescheduleTest {
             val invocation = callbacks.incrementAndGet()
             completed.countDown()
             if (invocation == 1) {
-                scheduler.remove(TASK_NAME, TASK_GROUP)
-                scheduler.addCountdown(
+                Threads.closeTimeTask(TASK_NAME, TASK_GROUP)
+                Threads.newCountdown(
                     TASK_NAME,
                     TASK_GROUP,
                     "replacement",
-                    System.currentTimeMillis() + 50L,
+                    50, TimeUnit.MILLISECONDS,
                     callback
                 )
             }
         }
 
         try {
-            scheduler.addCountdown(
+            Threads.newCountdown(
                 TASK_NAME,
                 TASK_GROUP,
                 "initial",
-                System.currentTimeMillis() + 50L,
+                50, TimeUnit.MILLISECONDS,
                 callback
             )
 
             assertTrue(completed.await(3L, TimeUnit.SECONDS))
             assertEquals(2, callbacks.get())
-            awaitTaskRemoval(scheduler)
-            assertFalse(scheduler.contains(TASK_NAME, TASK_GROUP))
+            awaitTaskRemoval()
+            assertFalse(Threads.containsTimeTask(TASK_NAME, TASK_GROUP))
         } finally {
-            scheduler.shutdownNow()
+            // A second default Quartz factory can return the live host scheduler.
+            // Only the test job belongs to us, even when another suite initialized Threads first.
+            Threads.closeTimeTask(TASK_NAME, TASK_GROUP)
         }
     }
 
-    private fun awaitTaskRemoval(scheduler: TimeTaskManage) {
+    private fun awaitTaskRemoval() {
         val deadline = System.currentTimeMillis() + 1_000L
-        while (scheduler.contains(TASK_NAME, TASK_GROUP) && System.currentTimeMillis() < deadline) {
+        while (Threads.containsTimeTask(TASK_NAME, TASK_GROUP) && System.currentTimeMillis() < deadline) {
             Thread.sleep(10L)
         }
     }

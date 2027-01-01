@@ -4,6 +4,7 @@ package net.rwhps.server.eirs
 import cnkd.next.eirs.Payload
 import net.rwhps.server.analytics.StatisticsBridge
 import net.rwhps.server.game.event.game.ServerGameOverEvent.GameOverData
+import net.rwhps.server.plugin.PluginRuntimeState
 import net.rwhps.server.struct.list.Seq
 import net.rwhps.server.struct.map.ObjectMap
 import org.junit.jupiter.api.AfterEach
@@ -26,6 +27,32 @@ class EirsRuntimeTest {
         assertFalse(Files.exists(plugins.resolve("data")))
     }
 
+    @Test fun `external selection alone is not a running plugin or a queued sync`() {
+        val dir = Files.createDirectories(plugins.resolve("data/identity.reporter"))
+        Files.writeString(dir.resolve("config.json"), """{"runtimeMode":"auto","uploadEnabled":false,"banSyncEnabled":false}""")
+        EirsRuntime.prepare(plugins)
+        EirsRuntime.select(true)
+        EirsRuntime.start()
+        assertFalse(EirsRuntime.skipReporter())
+        val summary = EirsRuntime.command(arrayOf("status"))
+        assertTrue(summary.contains("未加载"))
+        assertTrue(summary.contains("plugins diagnose"))
+        assertFalse(summary.contains("运行中"))
+        assertTrue(EirsRuntime.command(arrayOf("sync")).contains("未发起"))
+        assertFalse(Files.exists(dir.resolve("builtin")))
+    }
+
+    @Test fun `explicit external mode with no archive reports missing`() {
+        val dir = Files.createDirectories(plugins.resolve("data/identity.reporter"))
+        Files.writeString(dir.resolve("config.json"), """{"runtimeMode":"external","uploadEnabled":false,"banSyncEnabled":false}""")
+        EirsRuntime.prepare(plugins)
+        EirsRuntime.select(false)
+        EirsRuntime.start()
+        assertTrue(EirsRuntime.command(arrayOf("status", "detail")).contains("缺失"))
+        assertTrue(EirsRuntime.command(arrayOf("sync")).contains("未发起"))
+        assertFalse(Files.exists(dir.resolve("builtin")))
+    }
+
     @Test fun `legacy plugin is selected only for external owners`() {
         val dir=Files.createDirectories(plugins.resolve("data/identity.reporter"))
         val config=dir.resolve("config.json")
@@ -38,6 +65,24 @@ class EirsRuntimeTest {
             assertEquals(skip,EirsRuntime.skipReporter(),mode)
             assertFalse(Files.exists(dir.resolve("tofu-identity.json")))
             EirsRuntime.close()
+        }
+    }
+
+    @Test fun `external status follows the plugin lifecycle without claiming delivery`() {
+        val phases = mapOf(
+            PluginRuntimeState.LOADED to "初始化中",
+            PluginRuntimeState.ENABLED to "初始化中",
+            PluginRuntimeState.ACTIVE to "运行中",
+            PluginRuntimeState.FAILED to "失败",
+            PluginRuntimeState.DISABLING to "正在停止",
+            PluginRuntimeState.DISABLED to "已停止"
+        )
+        for ((phase, label) in phases) {
+            val status = EirsRuntime.externalStatus(true, phase, "status detail")
+            assertTrue(status.contains(label), status)
+            assertTrue(status.contains("plugins identity.reporter"))
+            assertFalse(status.contains("已应用"))
+            assertTrue(EirsRuntime.externalStatus(true, phase, "sync").contains("未发起内置同步"))
         }
     }
 

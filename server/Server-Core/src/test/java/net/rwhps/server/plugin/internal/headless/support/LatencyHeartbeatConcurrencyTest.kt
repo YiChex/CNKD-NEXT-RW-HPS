@@ -1,6 +1,8 @@
 package net.rwhps.server.plugin.internal.headless.support
 import net.rwhps.server.core.thread.CallTimeTask
 import net.rwhps.server.core.thread.Threads
+import net.rwhps.server.data.bean.BeanStartModeConfig
+import net.rwhps.server.data.global.Data
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import java.util.concurrent.CyclicBarrier
@@ -10,6 +12,12 @@ import java.util.concurrent.TimeUnit
 class LatencyHeartbeatConcurrencyTest {
     @Test fun `simultaneous joins register one heartbeat job`() {
         Threads.closeTimeTask(CallTimeTask.LatencyHeartbeatTask)
+        // A standalone run has no earlier map test to supply Main's start-mode settings.
+        try {
+            Data.configStartMode
+        } catch (_: UninitializedPropertyAccessException) {
+            Data.configStartMode = BeanStartModeConfig()
+        }
         val pool=Executors.newFixedThreadPool(24)
         try {
             val barrier=CyclicBarrier(24)

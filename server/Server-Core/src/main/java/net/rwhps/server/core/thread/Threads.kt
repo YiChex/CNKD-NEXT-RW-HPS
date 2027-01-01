@@ -23,6 +23,11 @@ import java.util.concurrent.TimeUnit
  * @author Dr (dr@der.kim)
  */
 object Threads {
+    // Pool sizing reads Data. Application and Administration register settings
+    // and local access-list saves while Data is being initialized.
+    private val SAVE_POOL = Seq<Runnable>()
+    internal val dataAutoSave = Seq<Runnable>(8)
+
     private val CORE_THREAD: ThreadPoolExecutor = GetNewThreadPool.getNewFixedThreadPool(
         coreThreadPoolSize(),
         "Core-",
@@ -45,11 +50,6 @@ object Threads {
         30L,
         true
     )
-
-    /** Execute runnable on exit  */
-    private val SAVE_POOL = Seq<Runnable>()
-
-    internal val dataAutoSave = Seq<Runnable>(8)
 
     /**
      * 关闭全部线程池
