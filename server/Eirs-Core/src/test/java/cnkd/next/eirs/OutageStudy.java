@@ -9,6 +9,7 @@ import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.time.Instant;
 import java.util.*;
 import java.util.concurrent.*;
@@ -124,11 +125,29 @@ public final class OutageStudy {
         engine.left(p.connectHexId,p.name,false);
         sent += 2;
     }
-    private void report() throws IOException {
-        long disk = 0;
-        try (var stream = Files.walk(home)) {
-            for (Path file : (Iterable<Path>)stream.filter(Files::isRegularFile)::iterator) disk += Files.size(file);
+    /** Sample each entry once. A writer can publish a .part or retire an acknowledged
+     * batch while the directory is being enumerated. Never reopen a sampled path. */
+    static final class DiskSample extends SimpleFileVisitor<Path> {
+        private final Path root;
+        private long bytes;
+        DiskSample(Path root) { this.root = root; }
+        @Override public FileVisitResult visitFile(Path path, BasicFileAttributes attrs) {
+            if (attrs.isRegularFile()) bytes += attrs.size();
+            return FileVisitResult.CONTINUE;
         }
+        @Override public FileVisitResult visitFileFailed(Path path, IOException failure) throws IOException {
+            if (failure instanceof NoSuchFileException && !path.equals(root)) return FileVisitResult.CONTINUE;
+            throw failure;
+        }
+        long bytes() { return bytes; }
+    }
+    static long sampleDisk(Path root) throws IOException {
+        DiskSample sample = new DiskSample(root);
+        Files.walkFileTree(root, sample);
+        return sample.bytes();
+    }
+    private void report() throws IOException {
+        long disk = sampleDisk(home);
         peakBytes = Math.max(peakBytes,disk);
         Runtime runtime = Runtime.getRuntime();
         long heap = runtime.totalMemory()-runtime.freeMemory();
