@@ -9,6 +9,7 @@ import java.util.UUID;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.*;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 
 /** One engine per running NEXT instance. The game adapter never waits for an HTTP response. */
 public final class EirsEngine implements AutoCloseable {
@@ -105,8 +106,13 @@ public final class EirsEngine implements AutoCloseable {
         });
     }
 
-    public void start() {
+    private Supplier<Boolean> roomOccupied;
+    public void start() { start(null); }
+
+    /** Optional local snapshot, sampled on the receipt worker. Null means no room evidence. */
+    public void start(Supplier<Boolean> roomOccupied) {
         if (closing.get() || !started.compareAndSet(false,true)) return;
+        this.roomOccupied = roomOccupied;
         if (config.banSyncEnabled) {
             schedule(this::pull,250);
             schedule(this::sendReceipt,250);
@@ -165,12 +171,12 @@ public final class EirsEngine implements AutoCloseable {
                 health.clear("本地名单无法恢复");
             } catch (IOException | RuntimeException bad) {
                 if (bad instanceof IOException) health.problem("名单持久化失败");
-                queueReceipt(target,"failed",0);
+                queueReceipt(target,"failed",0,0);
                 throw bad;
             }
             int count = policy.effective(view);
             String state = count == view.size() ? (config.banApplyToEngine ? "applied" : "observed") : "stale";
-            queueReceipt(view.revision,state,count);
+            queueReceipt(view.revision,state,count,view.generated);
             long at = now();
             sync.success(at,config.banSyncIntervalSeconds * 1000L + ThreadLocalRandom.current().nextInt(-5000,5001));
             health.ok(SYNC,at,pending());
@@ -187,7 +193,7 @@ public final class EirsEngine implements AutoCloseable {
         } finally { lastPullCompleted = now(); syncing.set(false); }
     }
 
-    private void queueReceipt(long revision, String state, int count) {
+    private void queueReceipt(long revision, String state, int count, long snapshotAt) {
         JsonObject body = new JsonObject();
         body.addProperty("instanceId",instance);
         body.addProperty("bootId",boot);
@@ -209,6 +215,19 @@ public final class EirsEngine implements AutoCloseable {
             stats.addProperty("bufferLimitBytes",outbox.maxBytes());
             stats.addProperty("oldestAgeSeconds",outbox.oldestAgeSeconds(System.currentTimeMillis()));
             stats.addProperty("lateBatches",outbox.lateBatches());
+            if (roomOccupied != null && snapshotAt > 0) {
+                // Bind to the server snapshot, so a delayed retry cannot make an old sample fresh.
+                // A missing or resetting game room must never invalidate an applied policy.
+                try {
+                    Boolean occupied = roomOccupied.get();
+                    if (occupied != null) {
+                        JsonObject room = new JsonObject();
+                        room.addProperty("state",occupied ? "occupied" : "empty");
+                        room.addProperty("snapshotAt",snapshotAt);
+                        stats.add("room",room);
+                    }
+                } catch (RuntimeException unavailable) { /* omit this optional observation */ }
+            }
         }
         body.add("telemetry",stats);
         receipt.set(Wire.GSON.toJson(body));

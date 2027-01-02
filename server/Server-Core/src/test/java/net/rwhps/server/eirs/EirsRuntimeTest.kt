@@ -4,6 +4,7 @@ package net.rwhps.server.eirs
 import cnkd.next.eirs.Payload
 import net.rwhps.server.analytics.StatisticsBridge
 import net.rwhps.server.game.event.game.ServerGameOverEvent.GameOverData
+import net.rwhps.server.game.manage.PlayerManage.PlayerPresenceSnapshot
 import net.rwhps.server.plugin.PluginRuntimeState
 import net.rwhps.server.struct.list.Seq
 import net.rwhps.server.struct.map.ObjectMap
@@ -18,6 +19,21 @@ class EirsRuntimeTest {
     @TempDir lateinit var plugins: Path
 
     @AfterEach fun shutdown() = EirsRuntime.close()
+
+    @Test fun `room state is conservative during reconnect reset and AI only play`() {
+        val empty = PlayerPresenceSnapshot(0,0,0,0,0,0,0)
+        val player = PlayerPresenceSnapshot(1,1,1,1,0,0,0)
+        val reserved = PlayerPresenceSnapshot(0,1,0,1,1,0,0)
+        val aiOnly = PlayerPresenceSnapshot(1,1,0,0,0,0,1)
+        assertEquals(false, EirsRuntime.occupied(empty,false,false))
+        assertEquals(true, EirsRuntime.occupied(player,true,false))
+        assertEquals(true, EirsRuntime.occupied(player,false,false))
+        assertNull(EirsRuntime.occupied(player,false,true))
+        assertNull(EirsRuntime.occupied(empty,true,false))
+        assertNull(EirsRuntime.occupied(empty,false,true))
+        assertNull(EirsRuntime.occupied(reserved,false,false))
+        assertNull(EirsRuntime.occupied(aiOnly,false,false))
+    }
 
     @Test fun `discovery without Main does not enable reporting`() {
         EirsRuntime.select(true)

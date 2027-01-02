@@ -8,6 +8,8 @@ import net.rwhps.server.analytics.StatisticsBridge
 import net.rwhps.server.data.global.Data
 import net.rwhps.server.game.event.game.ServerGameOverEvent.GameOverData
 import net.rwhps.server.game.headless.core.AbstractGameModule
+import net.rwhps.server.game.manage.HeadlessModuleManage
+import net.rwhps.server.game.manage.PlayerManage.PlayerPresenceSnapshot
 import net.rwhps.server.game.player.PlayerHess
 import net.rwhps.server.plugin.PluginRuntimeState
 import net.rwhps.server.util.file.plugin.PluginManage
@@ -61,7 +63,12 @@ internal object EirsRuntime {
         if (engine != null || settings.runtimeMode == "off") return
         try {
             engine = EirsEngine.prepare(dir, settings, Data.configServer.serverID, Data.config.port) { Log.warn(it) }
-            engine?.start()
+            engine?.start sample@{
+                if (!HeadlessModuleManage.initHPS()) return@sample null
+                val room = HeadlessModuleManage.hps.room
+                occupied(room.playerManage.buildPlayerPresenceSnapshot(), room.isStartGame,
+                    room.isGameOverResetInProgress() || room.isLobbyPlayerSyncBlocked())
+            }
             if (engine == null) state = "名单和上报均已关闭"
             Log.clog("EIRS $state")
         } catch (_: Exception) {
@@ -70,6 +77,15 @@ internal object EirsRuntime {
             state = "启动失败，仅执行本地名单，请检查配置、身份文件和缓存目录"
             Log.warn("EIRS $state")
         }
+    }
+
+    // The host's connected human count includes spectators. Reserved seats, AI-only
+    // rooms and transitions cannot establish that the lobby is empty.
+    internal fun occupied(presence: PlayerPresenceSnapshot, playing: Boolean, transitioning: Boolean): Boolean? = when {
+        transitioning -> null
+        presence.connectedHumanCount > 0 -> true
+        !playing && presence.reservedOccupants == 0 && presence.connectedOccupants == 0 -> false
+        else -> null
     }
 
     fun denied(local: Boolean, address: String, segment: String): Boolean =

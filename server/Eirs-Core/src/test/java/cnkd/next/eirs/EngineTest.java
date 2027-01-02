@@ -80,6 +80,51 @@ class EngineTest {
         event.name = "Test"; event.ip = "203.0.113.1"; event.connectHexId = "EEEE000000000001";
         return event;
     }
+    @Test void occupancyTravelsOnlyOnAnExistingReceiptWithAnActiveUploader() throws Exception {
+        for (boolean occupied : new boolean[]{false,true}) {
+            // The mock gives every full snapshot new deadlines, so it must advance the revision.
+            revision.incrementAndGet();
+            receipts.clear();
+            long before = System.currentTimeMillis();
+            try (EirsEngine engine = EirsEngine.prepare(dir,config,"room",5100,console::add)) {
+                engine.start(() -> occupied);
+                until(() -> !receipts.isEmpty());
+                assertEquals("applied",Wire.string(receipts.get(0),"state"));
+                JsonObject room = receipts.get(0).getAsJsonObject("telemetry").getAsJsonObject("room");
+                assertEquals(Set.of("state","snapshotAt"),room.keySet());
+                assertEquals(occupied ? "occupied" : "empty", Wire.string(room,"state"));
+                long when = room.get("snapshotAt").getAsLong();
+                assertTrue(when >= before && when <= System.currentTimeMillis());
+                assertTrue(batches.isEmpty());
+            }
+        }
+        assertTrue(console.isEmpty());
+    }
+
+    @Test void noRoomStateForDisabledUploadUnreadyHostOrSnapshotFailure() throws Exception {
+        AtomicInteger calls = new AtomicInteger();
+        for (int i=0; i<3; i++) {
+            receipts.clear();
+            revision.incrementAndGet();
+            int mode=i;
+            config.uploadEnabled = mode != 0;
+            try (EirsEngine engine = EirsEngine.prepare(dir,config,"room",5100,console::add)) {
+                engine.start(() -> {
+                    calls.incrementAndGet();
+                    if (mode==2) throw new IllegalStateException("room closed");
+                    return null;
+                });
+                until(() -> !receipts.isEmpty());
+                assertEquals("applied",Wire.string(receipts.get(0),"state"));
+                assertFalse(receipts.get(0).getAsJsonObject("telemetry").has("room"));
+                assertTrue(engine.denied(false,PolicyStoreTest.IP,PolicyStoreTest.KEY));
+                assertEquals(i,calls.get());
+            }
+        }
+        assertTrue(batches.isEmpty());
+        assertTrue(console.isEmpty());
+    }
+
     @Test void busyServerRevokesDuringBlockedUploadAndReplaysAfterMaintenance() throws Exception {
         maintenance.set(true);
         try (EirsEngine engine=open()) {

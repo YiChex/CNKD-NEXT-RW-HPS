@@ -78,6 +78,13 @@ public final class OutageStudy {
             else if (ack) {
                 JsonObject request = Wire.parse(body);
                 check("applied".equals(Wire.string(request,"state")), "unexpected state");
+                JsonObject room = request.getAsJsonObject("telemetry").getAsJsonObject("room");
+                check(room != null && room.size() == 2, "missing or unexpected room details");
+                check(Wire.string(room,"state").equals(recovered ? "occupied" : "empty"), "wrong room state");
+                long snapshotAt = room.get("snapshotAt").getAsLong();
+                check(snapshotAt >= generated.toEpochMilli() && snapshotAt <= System.currentTimeMillis(), "wrong room time");
+                if (recovered ? !finalAck : !initialAck)
+                    System.out.printf("%s receipt room=%s snapshotAt=%d%n",Instant.now(),Wire.string(room,"state"),snapshotAt);
                 check(Wire.count(request,"effectiveCount") == (recovered ? 0 : 3), "wrong rule count");
                 check(Wire.string(request,"revision").equals(recovered ? "2" : "1"), "wrong version");
                 for (String k : List.of("instanceId","bootId","revision","sequence")) data.add(k,request.get(k));
@@ -111,10 +118,12 @@ public final class OutageStudy {
         } finally { x.close(); }
     }
     private void open() throws IOException {
-        engine = EirsEngine.open(home,config,KEY,5123, message -> {
+        engine = EirsEngine.prepare(home,config,KEY,5123, message -> {
             notices.add(message);
             System.out.printf("%s console %s%n", Instant.now(), message);
         });
+        // Only the optional aggregate changes. No players are created for this room sample.
+        engine.start(() -> recovered);
     }
     private void event() {
         Payload.Observation p = new Payload.Observation();
